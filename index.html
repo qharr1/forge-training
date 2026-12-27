@@ -80,7 +80,16 @@ dialog::backdrop{background:#060c14cf}body:has(dialog[open]){overflow:hidden}
 html.zoomLocked,html.zoomLocked *{touch-action:pan-x pan-y}
 html.zoomLocked :is(input:not([type=checkbox]),select,textarea){font-size:max(16px,1em)}
 html.zoomLocked .setgrid :is(input,select){font-size:17px}
-</style></head><body><div id="notice"></div><main class="wrap"><header class="top"><div><div class="logo">FORGE<span> / </span>TRAINING</div><div class="sub">12-WEEK REBUILD · v1.6.1</div></div><span id="saved" class="tag">LOCAL SAVE</span></header><div id="app"></div></main><dialog id="orderSheet" aria-labelledby="orderTitle"></dialog><nav class="nav" id="nav"></nav><div id="toast" role="status"></div><input type="file" id="importer" accept="application/json,.json" class="hidden"><script>
+.dualTrend{margin:13px 0 6px}
+.trendKey{display:flex;justify-content:space-between;gap:6px;align-items:center;font-size:13px;font-weight:650}
+.trendKey span{display:flex;align-items:center;gap:6px;color:var(--accent)}
+.trendKey span:before{content:"";width:20px;border-top:3px solid}
+.trendKey span+span{color:#76d5ff}
+.trendKey span+span:before{border-top-style:dashed}
+.dualTrend svg{font-size:12px;cursor:crosshair;outline-offset:2px}
+.dualTrend output{display:block;text-align:center;border-radius:8px;background:#111b26;padding:9px 4px;font-size:13px;font-weight:600}
+@media(max-width:360px){.trendKey,.dualTrend output{font-size:12px}.trendKey span:before{width:14px}}
+</style></head><body><div id="notice"></div><main class="wrap"><header class="top"><div><div class="logo">FORGE<span> / </span>TRAINING</div><div class="sub">12-WEEK REBUILD · v1.6.2</div></div><span id="saved" class="tag">LOCAL SAVE</span></header><div id="app"></div></main><dialog id="orderSheet" aria-labelledby="orderTitle"></dialog><nav class="nav" id="nav"></nav><div id="toast" role="status"></div><input type="file" id="importer" accept="application/json,.json" class="hidden"><script>
 'use strict';
 const zoomKey='forge_training_zoom_lock', viewport=document.querySelector('meta[name="viewport"]');
 const normalViewport=viewport.content;
@@ -310,6 +319,71 @@ function compareLift({s,x,e,work}){
   }
   return `<button class="lift" data-action="trendFor" data-val="${x.id}"><span>${esc(e.name)}<small>${DAY[s.day]} · ${bw?'BW':fmt(top.w)+' kg'} × ${top.r}${detail}</small></span><b class="${x.pain?'warning':up?'pr':''}">${x.pain?'Flagged':label} ›</b></button>`;
 }
+function performanceChart(points,bw){
+  const loads=points.map(p=>p.best),averages=points.map(p=>p.avg);
+  // Give the scales a little headroom so markers stay inside the chart.
+  function scale(values,minSpan){
+    const low=Math.min(...values),high=Math.max(...values);
+    const span=Math.max(minSpan,(high-low)*1.2);
+    const start=Math.max(0,Math.floor((low+high-span)/2));
+    const end=Math.max(start+minSpan,Math.ceil((low+high+span)/2));
+    return {at:t=>start+(end-start)*t,y:v=>143-126*(v-start)/(end-start)};
+  }
+  const left=scale(bw?loads.concat(averages):loads,bw?4:5);
+  const right=bw?left:scale(averages,4);
+  const x=i=>points.length===1?175:52+246*i/(points.length-1);
+  const path=(values,axis)=>values.map((v,i)=>x(i)+','+axis.y(v)).join(' ');
+  const name=bw?'Best reps':'Top load (kg)';
+  const value=p=>fmt(p.best)+(bw?' reps':' kg');
+  const describe=p=>dateFmt(p.date)+' · '+value(p)+' · '+fmt(p.avg)+' reps/set';
+  const last=points.at(-1);
+  return `<div class="dualTrend">
+    <div class="trendKey"><span>${name}</span><span>Avg reps/set</span></div>
+    <svg class="chart" viewBox="0 0 350 177" aria-label="Session values for ${name} and average reps per working set" role="slider" tabindex="0"
+      aria-valuemin="1" aria-valuemax="${points.length}" aria-valuenow="${points.length}" aria-valuetext="${describe(last)}">
+      ${[0,.5,1].map(t=>`<line x1="52" x2="298" y1="${143-126*t}" y2="${143-126*t}" stroke="#405365"/>
+      <text x="45" y="${147-126*t}" text-anchor="end" fill="#a9e66e">${fmt(left.at(t))}</text>
+      <text x="305" y="${147-126*t}" fill="#76d5ff">${fmt(right.at(t))}</text>`).join('')}
+      <line class="cursor" x1="${x(points.length-1)}" x2="${x(points.length-1)}" y1="10" y2="150" stroke="#94a7bd" stroke-dasharray="2 3"/>
+      <polyline fill="none" stroke="#a9e66e" stroke-width="3" points="${path(loads,left)}"/>
+      <polyline fill="none" stroke="#76d5ff" stroke-width="2.5" stroke-dasharray="6 4" points="${path(averages,right)}"/>
+      ${points.map((p,i)=>`<g data-readout="${describe(p)}">
+        <circle cx="${x(i)}" cy="${left.y(p.best)}" r="4.5" fill="#a9e66e"/>
+        <rect x="${x(i)-3}" y="${right.y(p.avg)-3}" width="6" height="6" fill="#76d5ff" stroke="#111b26"/>
+      </g>`).join('')}
+      <text x="${x(0)}" y="167" text-anchor="middle" fill="#b6c5d4">${shortDate(points[0].date)}</text>
+      ${points.length>1?`<text x="298" y="167" text-anchor="middle" fill="#b6c5d4">${shortDate(last.date)}</text>`:''}
+    </svg>
+    <output>${describe(last)}</output>
+  </div>`;
+}
+function selectTrendPoint(ev){
+  const graph=ev.target.closest('.dualTrend svg');
+  if(!graph)return;
+  const items=graph.querySelectorAll('[data-readout]');
+  let i=Number(graph.getAttribute('aria-valuenow'))-1;
+  if(ev.type==='keydown'){
+    if(ev.key==='ArrowRight'||ev.key==='ArrowUp')i++;
+    else if(ev.key==='ArrowLeft'||ev.key==='ArrowDown')i--;
+    else if(ev.key==='Home')i=0;
+    else if(ev.key==='End')i=items.length-1;
+    else return;
+    ev.preventDefault();
+  }else{
+    const rect=graph.getBoundingClientRect();
+    i=Math.round(((ev.clientX-rect.left)*350/rect.width-52)*(items.length-1)/246);
+  }
+  i=Math.max(0,Math.min(items.length-1,i));
+  const readout=items[i].dataset.readout,x=items[i].querySelector('circle').getAttribute('cx');
+  const cursor=graph.querySelector('.cursor');
+  cursor.setAttribute('x1',x);cursor.setAttribute('x2',x);
+  graph.setAttribute('aria-valuenow',i+1);
+  graph.setAttribute('aria-valuetext',readout);
+  graph.nextElementSibling.textContent=readout;
+}
+document.addEventListener('click',selectTrendPoint);
+document.addEventListener('keydown',selectTrendPoint);
+
 function renderTrend(){
   const e=allEx.find(e=>e.id===selectedExercise)||allEx[0],bw=e.unit==='bw';
   const points=records(e,addDays(today(),1)).reverse().filter(o=>selectedSlot==='all'||o.s.day===Number(selectedSlot)).map(({s,x})=>{
@@ -318,7 +392,7 @@ function renderTrend(){
       detail:work.map(t=>setText(t,e)).join(' · '),flag:x.pain};
   });
   const options=[['best',bw?'Best reps':'Top load',bw?'reps':'kg'],['reps','Total reps','reps'],['sets','Work sets','sets']];
-  const [,label,unit]=options.find(o=>o[0]===trendMode),series=points.map(p=>({...p,best:p[trendMode]}));
+  const [,label,unit]=options.find(o=>o[0]===trendMode),series=points.map(p=>({...p,best:p[trendMode],avg:p.reps/p.sets}));
   const last=series.at(-1),prior=series.at(-2),best=series.length?Math.max(...series.map(p=>p.best)):0;
   const recent=new Set();
   for(const s of Object.values(data.sessions).filter(s=>s.finished&&s.date<=today()).sort((a,b)=>b.date.localeCompare(a.date)))
@@ -331,8 +405,8 @@ function renderTrend(){
     <select aria-label="Compare weekday" id="progressSlot"><option value="all">All days</option>${P.map((p,i)=>`<option value="${i}" ${selectedSlot===String(i)?'selected':''}>${DAY[i]} · ${p.short}</option>`).join('')}</select>
     <div class="segments">${options.map(([k,l])=>`<button class="small" data-action="trendMode" data-val="${k}" aria-pressed="${trendMode===k}">${l}</button>`).join('')}</div>
     ${last?`<div class="row between"><div><small>Latest · ${shortDate(last.date)}</small><div class="metric">${fmt(last.best)} ${unit}</div></div><div class="right"><small>Highest · ${fmt(best)} ${unit}</small><div>${prior?delta(last.best-prior.best)+' '+unit+' vs prior':'First session'}</div></div></div>
-    ${chart(series.slice(-12),unit)}<small>${label} · ${series.length>12?"Last 12 of ":""}${series.length} session${series.length===1?"":"s"}</small>
-    <details><summary>View set history</summary>${points.reverse().map(p=>`<div class="historyitem"><b>${dateFmt(p.date)} · ${DAY[p.day]}</b> ${p.flag?'<span class="warning">Flagged</span>':''}<p class="muted">${esc(p.detail)}</p></div>`).join('')}</details>`:'<p class="muted">No completed working sets for this selection yet.</p>'}`;
+    ${trendMode==='best'?performanceChart(series.slice(-12),bw):chart(series.slice(-12),unit)}<small>${trendMode==='best'?'Tap a session for both values':label} · ${series.length>12?"Last 12 of ":""}${series.length} session${series.length===1?"":"s"}</small>
+    <details><summary>View set history</summary>${points.reverse().map(p=>`<div class="historyitem"><b>${dateFmt(p.date)} · ${DAY[p.day]}</b> ${p.flag?'<span class="warning">Flagged</span>':''}<p class="muted">${esc(p.detail)}</p><small>${fmt(p.reps/p.sets)} avg reps per working set</small></div>`).join('')}</details>`:'<p class="muted">No completed working sets for this selection yet.</p>'}`;
 }
 function refreshTrend(){$('#trend').innerHTML=renderTrend()}
 function progressAction(a,v){
@@ -403,4 +477,3 @@ document.addEventListener('input',ev=>{let el=ev.target;if(el.id==='picksearch'&
 document.addEventListener('click',ev=>{let b=ev.target.closest('button[data-action]');if(!b||b.disabled)return;let a=b.dataset.action,v=b.dataset.val,i=Number(b.dataset.i),j=Number(b.dataset.j),s=session(date);if(handleReport(a,v)||progressAction(a,v))return;if(a==='tab'){if(v!==tab)$('#toast').style.display='none';tab=v;picker=null;render();window.scrollTo(0,0);return}if(['dateprev','datenext','today','day','openlog'].includes(a)){date=a==='dateprev'?addDays(date,-1):a==='datenext'?addDays(date,1):a==='today'?today():v;tab='train';picker=null;render();window.scrollTo(0,0);return}if(a==='start'||a==='startactual'){getSession(a==='startactual');render();$('.tools')?.scrollIntoView({block:'start'});return}if(a==='export'){download('forge-training-backup-'+today()+'.json',JSON.stringify(data,null,2),'application/json');return}if(a==='csv'){csv();return}if(a==='import'){$('#importer').click();return}if(a==='savebody'){let d=$('#bodydate').value,w=$('#bodyweight').value,wa=$('#bodywaist').value;if(!validDate(d)||(!w&&!wa)||[w,wa].some(n=>n!==''&&(!Number.isFinite(+n)||+n<=0||+n>500))){toast('Enter a valid weight or waist measurement');return}data.body[d]={weight:w,waist:wa};save();render();toast('Measurement saved');return}if(a==='deletebody'){if(confirm('Delete this measurement?')){delete data.body[v];save();render()}return}if(!s)return;if(a==='deleteSession'){if(confirm('Delete this workout and all its sets?')){delete data.sessions[date];picker=null;save();render()}return}if(a==='reopen'){s.finished=false;save();render();$('.tools')?.scrollIntoView({block:'start'});return}if(s.finished)return;if(orderAction(a,v,i,s))return;if(handlePicker(a,v,i,s))return;let x=s.ex[i],e=x?exercise(s.day,x.id):null;if(a==='tick'){let z=x.sets[j];if(!z.done&&!validSet(z,e)){toast('Enter valid weight and reps first');return}z.done=!z.done;if(z.done&&x.sets[j+1]&&x.sets[j+1].w==='')x.sets[j+1].w=z.w;save();refreshCard(i,s);return}if(a==='warmset'){x.sets[j].warm=!x.sets[j].warm;save();refreshCard(i,s);return}if(a==='addset'){if(x.sets.length>=12){toast('Maximum 12 sets');return}let z=freshSet();z.w=x.sets.at(-1).w;x.sets.push(z)}if(a==='removeset'){if(x.sets.length>1&&(!x.sets.at(-1).done||confirm('Remove this completed set?')))x.sets.pop()}if(a==='apply'){let r=recommendation(e,date,s.day,s.phase);if(x.pain){toast('Pain flagged — do not increase');return}x.sets.filter(z=>!z.warm).forEach((z,k)=>{if(!z.done&&r.weights.length)z.w=String(r.weights[Math.min(k,r.weights.length-1)])})}if(a==='finish'){let n=s.ex.reduce((sum,x)=>sum+logged(x,exercise(s.day,x.id)).length,0);if(s.day<5&&!n){toast('Log at least one completed set first');return}if(s.ex.some(x=>!complete(x,exercise(s.day,x.id)))&&!confirm('Some planned sets are incomplete. Finish anyway? Unchecked sets will not count.'))return;s.finished=true;picker=null;save();render();toast('Workout completed');window.scrollTo(0,0);return}save();if(x)refreshCard(i,s);else render()});
 if(!storageOK)warn('Browser storage is unavailable or could not be read. Export backups to preserve your data.');render();if('serviceWorker' in navigator&&location.protocol==='https:')navigator.serviceWorker.register('./sw.js').catch(()=>{});
 </script></body></html>
-
