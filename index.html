@@ -89,7 +89,19 @@ html.zoomLocked .setgrid :is(input,select){font-size:17px}
 .dualTrend svg{font-size:12px;cursor:crosshair;outline-offset:2px}
 .dualTrend output{display:block;text-align:center;border-radius:8px;background:#111b26;padding:9px 4px;font-size:13px;font-weight:600}
 @media(max-width:360px){.trendKey,.dualTrend output{font-size:12px}.trendKey span:before{width:14px}}
-</style></head><body><div id="notice"></div><main class="wrap"><header class="top"><div><div class="logo">FORGE<span> / </span>TRAINING</div><div class="sub">12-WEEK REBUILD · v1.6.2</div></div><span id="saved" class="tag">LOCAL SAVE</span></header><div id="app"></div></main><dialog id="orderSheet" aria-labelledby="orderTitle"></dialog><nav class="nav" id="nav"></nav><div id="toast" role="status"></div><input type="file" id="importer" accept="application/json,.json" class="hidden"><script>
+
+#historyByExercise{scroll-margin-top:calc(10px + env(safe-area-inset-top))}
+#historyByExercise>small{display:block;margin-top:8px}
+.entryRow{display:grid;gap:6px;width:100%;text-align:left;padding:14px 0;border:0;border-top:1px solid var(--line);border-radius:0;background:transparent;font-size:15px;line-height:1.4}
+.entryRow small,.entryRow>span:last-child:not(:first-child){font-size:13px;font-weight:450}
+.entryRow:active{background:#253a33}
+#correctionSheet .eyebrow{margin:14px 0 6px}
+#correctionSheet .muted{line-height:1.55}
+#fixChoices,#findFix{margin-top:12px}
+#reviewFix input{margin:5px 0}
+.fixExercise{margin:6px 0;color:var(--accent);width:100%}
+#trendHistory .historyitem small{display:block;margin-bottom:4px}
+</style></head><body><div id="notice"></div><main class="wrap"><header class="top"><div><div class="logo">FORGE<span> / </span>TRAINING</div><div class="sub">12-WEEK REBUILD · v1.7</div></div><span id="saved" class="tag">LOCAL SAVE</span></header><div id="app"></div></main><dialog id="correctionSheet" aria-labelledby="fixTitle"></dialog><dialog id="orderSheet" aria-labelledby="orderTitle"></dialog><nav class="nav" id="nav"></nav><div id="toast" role="status"></div><input type="file" id="importer" accept="application/json,.json" class="hidden"><script>
 'use strict';
 const zoomKey='forge_training_zoom_lock', viewport=document.querySelector('meta[name="viewport"]');
 const normalViewport=viewport.content;
@@ -177,7 +189,7 @@ function pickerResults(s){let groups=pickerGroups(s),available=availableExercise
 function renderPicker(s){let groups=pickerGroups(s);return `<section id="pickerpanel" class="panel pickerpanel"><div class="row between"><h2>${picker.mode==='replace'?'Replace exercise':'Add an exercise'}</h2><button class="small" data-action="closePicker">Close</button></div><p class="muted">${s.day>=5?'Weekend freedom · choose any muscle group.':'Suggestions for '+DAY[s.day]+' · '+groups.join(' / ')+'.'} Pick a movement; its sets, rep targets and progression rules are preloaded.</p><label class="label" for="picksearch">Search exercises</label><div class="row"><input class="grow" type="search" id="picksearch" value="${esc(pickerSearch)}" placeholder="e.g. lateral raise, biceps, calf" autocomplete="off"><button class="small" data-action="clearPickerSearch">Clear</button></div><label class="label" for="pickgroup">Muscle group</label><select id="pickgroup"><option value="all" ${pickerGroup==='all'?'selected':''}>${s.day>=5?'All muscle groups':"All today's muscle groups"}</option>${groups.map(g=>`<option ${pickerGroup===g?'selected':''} value="${esc(g)}">${esc(g)}</option>`).join('')}</select>${s.actual?'':'<p class="muted">Tick the routine box on an exercise to repeat it each week.</p>'}<div id="pickresults">${pickerResults(s)}</div></section>`}
 function hasEntry(x){return x.notes||x.pain||x.sets.some(z=>z.done||z.r!==''||z.w!==''||z.rir!=='')}
 function handlePicker(a,v,i,s){
- if(a==='picker'||a==='replaceExercise'){if(a==='replaceExercise'&&hasEntry(s.ex[i])){toast('This exercise has saved entries. Add another exercise to keep your record.');return true}picker={mode:a==='picker'?'add':'replace',index:i};pickerGroup=a==='replaceExercise'?exercise(s.day,s.ex[i].id).muscle:'all';if(!pickerGroups(s).includes(pickerGroup))pickerGroup='all';pickerSearch='';render();$('#pickerpanel')?.scrollIntoView({block:'start'});return true}
+ if(a==='picker'||a==='replaceExercise'){if(a==='replaceExercise'&&hasEntry(s.ex[i])){openCorrection(s.date,s.ex[i].id);return true}picker={mode:a==='picker'?'add':'replace',index:i};pickerGroup=a==='replaceExercise'?exercise(s.day,s.ex[i].id).muscle:'all';if(!pickerGroups(s).includes(pickerGroup))pickerGroup='all';pickerSearch='';render();$('#pickerpanel')?.scrollIntoView({block:'start'});return true}
  if(a==='clearPickerSearch'){if(picker){pickerSearch='';$('#picksearch').value='';$('#pickresults').innerHTML=pickerResults(s);$('#picksearch').focus()}return true}
  if(a==='closePicker'){const i=picker?.index;picker=null;render();if(Number.isInteger(i)&&s.ex[i])jumpTo(i);else $('.tools')?.scrollIntoView({block:'start'});return true}
  if(a==='removeExercise'){let x=s.ex[i];if(!x)return true;if((x.notes||x.pain||x.sets.some(z=>z.done||z.w!==''||z.r!==''||z.rir!==''))&&!confirm('Remove this exercise, notes and sets from this session?'))return true;s.ex.splice(i,1);picker=null;save();render();if(!s.actual&&routineIds(s).includes(x.id))toast('Skipped this session · still in your '+DAY[s.day]+' routine');return true}
@@ -287,8 +299,130 @@ function nav(){ $('#nav').innerHTML=[['train','▤','Workout'],['history','◷',
 function render(){nav();if(tab==='train')renderTrain();if(tab==='history')renderHistory();if(tab==='progress')renderProgress();if(tab==='settings')renderSettings()}
 function renderTrain(){let day=dayOf(date),s=session(date),p=s?.actual?{...P[day],...ACTUAL[date],note:'Historical session • log only what you actually did'}:{...P[day],ex:planned(day)},ph=s?.phase??phase(date),mon=addDays(date,-day),count=s?s.ex.reduce((a,x)=>a+logged(x,exercise(day,x.id)).length,0):0,total=s?s.ex.reduce((a,x)=>a+x.sets.filter(t=>!t.warm).length,0):p.ex.reduce((a,e)=>a+targetSets(e,ph),0);let h=`<div class="row between datebar"><button class="small" aria-label="Previous day" data-action="dateprev">‹</button><input aria-label="Workout date" type="date" id="datepick" value="${date}"><button class="small" aria-label="Next day" data-action="datenext">›</button><button class="small" data-action="today">Today</button></div><div class="week">${DAY.map((n,i)=>{let d=addDays(mon,i);return `<button data-action="day" data-val="${d}" class="${i===day?'active':''}">${n}<small>${d.slice(-2)}${session(d)?.finished?' ✓':''}</small></button>`}).join('')}</div><div class="panel"><div class="eyebrow">Week ${week(date)} · ${ph==='return'?'Re-entry':ph==='build'?'Build':'Hypertrophy'}</div><h1>${p.name}</h1><p class="muted">${p.note}</p><div class="row between"><span class="tag">${dateFmt(date)}</span><span id="sessionCount" class="tag">${s?.finished?'COMPLETED':`${count}/${total} sets`}</span></div>${total?`<div class="progress"><i style="width:${Math.min(100,count/total*100)}%"></i></div>`:''}<p class="muted">${day<5?'10 min treadmill + exercise-specific warm-up sets.':'Optional easy cardio or mobility.'} Target: ${rirTarget(ph)}${ph==='return'?'–4':ph==='build'?'–3':'–2'} reps in reserve.</p>${s?`<div class="cardio"><label class="checklabel"><input type="checkbox" data-field="warmup" ${s.warmup?'checked':''} ${s.finished?'disabled':''}> Warm-up complete</label><label class="row">Cardio (min)<input type="number" min="0" max="300" inputmode="numeric" data-field="cardio" value="${esc(s.cardio)}" placeholder="10" ${s.finished?'disabled':''}></label></div>`:`<button class="primary finish" data-action="start">Start ${day<5?'workout':'bonus session'}</button>${ACTUAL[date]?`<button class="finish" data-action="startactual">Log actual ${ACTUAL[date].name.replace(' (actual)','').toLowerCase()} session instead</button>`:''}`}</div>`;if(s){if(s.finished)h+=renderReportPanel('session');if(!s.finished){h+=picker?renderPicker(s):workoutTools(s);}h+=s.ex.map((x,i)=>renderEx(x,i,s)).join('');h+=`<div class="panel"><label class="label">Session notes</label><textarea rows="2" data-field="sessionnotes" ${s.finished?'disabled':''} placeholder="Energy, recovery, anything to remember…">${esc(s.notes)}</textarea>${s.finished?'<button class="finish" data-action="reopen">Edit completed workout</button>':`<button class="primary finish" data-action="finish">Finish workout · ${count} sets logged</button><p class="muted" style="font-size:12px">Only checked sets count. Incomplete exercises won't trigger weight increases.</p>`}<button class="finish danger small" data-action="deleteSession">Delete this session</button></div>`;if(!s.finished)h+=renderReportPanel('session')}else if(p.ex.length){h+=`<div class="row between"><h2>${DAY[day]} routine · ${p.ex.length}</h2><small>Start to edit</small></div>`+p.ex.map(e=>`<div class="panel"><div class="row between"><h3>${e.name}</h3><span class="tag">${targetSets(e,ph)} × ${e.min}–${e.max}</span></div>${recHTML(recommendation(e,date,day,ph))}</div>`).join('')}$('#app').innerHTML=h}
 function recHTML(r){return `<div class="rec ${r.kind==='warn'?'warn':''}"><b>${esc(r.title)}</b>${esc(r.msg)}</div>`}
-function renderEx(x,i,s){let e=exercise(s.day,x.id),rec=recommendation(e,s.date,s.day,s.phase),h=records(e,s.date,s.day)[0],other=records(e,s.date).find(o=>o.s.day!==s.day||o.s.actual),disabled=s.finished?'disabled':'';return `<section class="panel exercise" id="ex-${i}"><div class="row between"><div class="eyebrow">${i+1} / ${s.ex.length} · ${e.muscle}</div>${routineTick(s,x)}</div><div class="row between"><h3>${e.name}</h3><span class="tag">${x.goal} × ${e.min}–${e.max}</span></div><details class="tips"><summary>Previous sets &amp; technique</summary><div class="historyline">${h?'Last same day '+dateFmt(h.s.date)+': '+logged(h.x,e).map(t=>setText(t,e)).join(' · '):'No previous same-day session'}${other?'<br>Other day '+dateFmt(other.s.date)+': '+logged(other.x,e).map(t=>setText(t,e)).join(' · '):''}</div><p class="muted" style="font-size:12px">${esc(BRIEFS[e.id]||e.cue||'')}${BRIEFS[e.id]&&e.cue?' · '+esc(e.cue):''} · ${e.muscle} · ${e.unit==='bw'?'Bodyweight':'kg'} · RIR = reps left. Tap a set number for warm-up (W). Warm-ups are excluded from progress.</p></details>${recHTML(rec)}${!s.finished&&rec.weights.length?`<button class="small" data-action="apply" data-i="${i}">Use ${rec.kind==='up'?'suggested':'previous / suggested'} load</button>`:''}<div class="setgrid sethead"><span>SET</span><span>${e.unit==='bw'?'LOAD':'KG'}</span><span>REPS</span><span>RIR</span><span>DONE</span></div>${x.sets.map((v,j)=>`<div class="setgrid"><button class="small settype ${v.warm?'warmset':''}" title="Toggle warm-up / working set" aria-label="Set ${j+1}: ${v.warm?'warm-up':'working'}; tap to change" data-action="warmset" data-i="${i}" data-j="${j}" ${disabled}>${v.warm?'W':j+1}</button>${e.unit==='bw'?'<span class="setnum">BW</span>':`<input aria-label="Set ${j+1} weight" type="number" min="0" max="2000" step="any" inputmode="decimal" data-i="${i}" data-j="${j}" data-field="w" value="${esc(v.w)}" placeholder="kg" ${disabled}>`}<input aria-label="Set ${j+1} reps" type="number" min="1" max="100" inputmode="numeric" data-i="${i}" data-j="${j}" data-field="r" value="${esc(v.r)}" placeholder="${e.min}" ${disabled}><select aria-label="Set ${j+1} reps in reserve" data-i="${i}" data-j="${j}" data-field="rir" ${disabled}><option value="">–</option>${[0,1,2,3,4,5].map(n=>`<option value="${n}" ${String(v.rir)===String(n)?'selected':''}>${n===5?'5+':n}</option>`).join('')}</select><button aria-label="Mark set ${j+1} ${v.done?'incomplete':'complete'}" aria-pressed="${v.done}" class="tick ${v.done?'on':''}" data-action="tick" data-i="${i}" data-j="${j}" ${disabled}>${v.done?'✓':'○'}</button></div>`).join('')}<div class="row between">${s.finished?'':`<button class="small" data-action="addset" data-i="${i}">+ Set</button><button class="small" data-action="removeset" data-i="${i}" ${x.sets.length<=1?'disabled':''}>− Last set</button>`}</div>${!s.finished?`<div class="row between" style="margin-top:8px"><button class="small" data-action="replaceExercise" data-i="${i}">Replace today</button><button class="small danger" data-action="removeExercise" data-i="${i}">Remove for today</button></div>`:''}<details ${x.pain||x.notes?'open':''}><summary>Exercise notes / pain flag</summary><label class="checklabel"><input type="checkbox" data-i="${i}" data-field="pain" ${x.pain?'checked':''} ${disabled}> Pain, unusual weakness or poor form</label><textarea rows="2" data-i="${i}" data-field="exnotes" placeholder="Optional notes" ${disabled}>${esc(x.notes)}</textarea>${x.pain?'<p class="warning">Stop painful exercises; progression is blocked for this record.</p>':''}</details></section>`}
-function renderHistory(){let all=Object.values(data.sessions).sort((a,b)=>b.date.localeCompare(a.date));$('#app').innerHTML=`<div class="eyebrow">Training log</div><h1>History</h1><p class="muted">Open any date to review or edit your sets.</p>${renderReportPanel('history')}<div class="panel">${all.length?all.map(s=>{let n=s.ex.reduce((a,x)=>a+logged(x,exercise(s.day,x.id)).length,0);return `<div class="historyitem row between"><div class="grow"><h3>${esc(s.actual?ACTUAL[s.date].name:P[s.day].name)}</h3><p class="muted" style="font-size:12px">${dateFmt(s.date)} · ${n} sets · ${s.finished?'Completed':'In progress'}</p></div><button class="small" data-action="openlog" data-val="${s.date}">Open</button></div>`}).join(''):'<p>No workouts recorded yet. Start a session in Workout.</p>'}</div>`}
+function renderEx(x,i,s){let e=exercise(s.day,x.id),rec=recommendation(e,s.date,s.day,s.phase),h=records(e,s.date,s.day)[0],other=records(e,s.date).find(o=>o.s.day!==s.day||o.s.actual),disabled=s.finished?'disabled':'';return `<section class="panel exercise" id="ex-${i}"><div class="row between"><div class="eyebrow">${i+1} / ${s.ex.length} · ${e.muscle}</div>${routineTick(s,x)}</div><div class="row between"><h3>${e.name}</h3><span class="tag">${x.goal} × ${e.min}–${e.max}</span></div><details class="tips"><summary>Previous sets &amp; technique</summary><div class="historyline">${h?'Last same day '+dateFmt(h.s.date)+': '+logged(h.x,e).map(t=>setText(t,e)).join(' · '):'No previous same-day session'}${other?'<br>Other day '+dateFmt(other.s.date)+': '+logged(other.x,e).map(t=>setText(t,e)).join(' · '):''}</div><p class="muted" style="font-size:12px">${esc(BRIEFS[e.id]||e.cue||'')}${BRIEFS[e.id]&&e.cue?' · '+esc(e.cue):''} · ${e.muscle} · ${e.unit==='bw'?'Bodyweight':'kg'} · RIR = reps left. Tap a set number for warm-up (W). Warm-ups are excluded from progress.</p></details>${recHTML(rec)}${!s.finished&&rec.weights.length?`<button class="small" data-action="apply" data-i="${i}">Use ${rec.kind==='up'?'suggested':'previous / suggested'} load</button>`:''}<div class="setgrid sethead"><span>SET</span><span>${e.unit==='bw'?'LOAD':'KG'}</span><span>REPS</span><span>RIR</span><span>DONE</span></div>${x.sets.map((v,j)=>`<div class="setgrid"><button class="small settype ${v.warm?'warmset':''}" title="Toggle warm-up / working set" aria-label="Set ${j+1}: ${v.warm?'warm-up':'working'}; tap to change" data-action="warmset" data-i="${i}" data-j="${j}" ${disabled}>${v.warm?'W':j+1}</button>${e.unit==='bw'?'<span class="setnum">BW</span>':`<input aria-label="Set ${j+1} weight" type="number" min="0" max="2000" step="any" inputmode="decimal" data-i="${i}" data-j="${j}" data-field="w" value="${esc(v.w)}" placeholder="kg" ${disabled}>`}<input aria-label="Set ${j+1} reps" type="number" min="1" max="100" inputmode="numeric" data-i="${i}" data-j="${j}" data-field="r" value="${esc(v.r)}" placeholder="${e.min}" ${disabled}><select aria-label="Set ${j+1} reps in reserve" data-i="${i}" data-j="${j}" data-field="rir" ${disabled}><option value="">–</option>${[0,1,2,3,4,5].map(n=>`<option value="${n}" ${String(v.rir)===String(n)?'selected':''}>${n===5?'5+':n}</option>`).join('')}</select><button aria-label="Mark set ${j+1} ${v.done?'incomplete':'complete'}" aria-pressed="${v.done}" class="tick ${v.done?'on':''}" data-action="tick" data-i="${i}" data-j="${j}" ${disabled}>${v.done?'✓':'○'}</button></div>`).join('')}<div class="row between">${s.finished?'':`<button class="small" data-action="addset" data-i="${i}">+ Set</button><button class="small" data-action="removeset" data-i="${i}" ${x.sets.length<=1?'disabled':''}>− Last set</button>`}</div>${!s.finished?`<div class="row between" style="margin-top:8px"><button class="small" data-action="replaceExercise" data-i="${i}">${hasEntry(x)?'Correct exercise':'Replace today'}</button><button class="small danger" data-action="removeExercise" data-i="${i}">Remove for today</button></div>`:''}${s.finished?correctionButton(s.date,x.id,'Correct logged exercise'):''}<details ${x.pain||x.notes?'open':''}><summary>Exercise notes / pain flag</summary><label class="checklabel"><input type="checkbox" data-i="${i}" data-field="pain" ${x.pain?'checked':''} ${disabled}> Pain, unusual weakness or poor form</label><textarea rows="2" data-i="${i}" data-field="exnotes" placeholder="Optional notes" ${disabled}>${esc(x.notes)}</textarea>${x.pain?'<p class="warning">Stop painful exercises; progression is blocked for this record.</p>':''}</details></section>`}
+let historyExercise='';
+const correctionSheet=$('#correctionSheet');
+correctionSheet.addEventListener('close',()=>{
+  if(!correctionSheet.open)correctionSheet.replaceChildren();
+});
+
+function correctionButton(d,id,label='Change exercise'){
+  return `<button class="small fixExercise" data-fix-date="${esc(d)}" data-fix-id="${esc(id)}" aria-label="Change exercise on ${dateFmt(d)}">${label}</button>`;
+}
+
+function historyByExercise(sessions){
+  const seen=new Set(sessions.flatMap(s=>s.ex.filter(hasEntry).map(x=>x.id)));
+  if(historyExercise)seen.add(historyExercise);
+  const options=allEx.filter(e=>seen.has(e.id)).sort((a,b)=>a.name.localeCompare(b.name));
+  const e=options.find(e=>e.id===historyExercise);
+  const matches=e?sessions.filter(s=>s.ex.some(x=>x.id===e.id&&hasEntry(x))):[];
+  return `<section class="panel" id="historyByExercise">
+    <label for="historyExercise" class="label">Exercise history</label>
+    <select id="historyExercise"><option value="">All workouts</option>${options.map(o=>`<option value="${o.id}" ${o===e?'selected':''}>${esc(o.name)}</option>`).join('')}</select>
+    ${e?`<p class="muted">${matches.length} session${matches.length===1?'':'s'}${matches.length?' · Tap a date to correct that entry.':' · Choose another exercise above.'}</p>
+      ${matches.map(s=>{
+        const x=s.ex.find(x=>x.id===e.id),sets=logged(x,e);
+        return `<button class="entryRow" data-fix-date="${esc(s.date)}" data-fix-id="${e.id}">
+          <span class="row between"><b>${DAY[s.day]} · ${dateFmt(s.date)}</b><span class="pr">Change ›</span></span>
+          <small>${s.finished?'Completed':'In progress'} · ${sets.length} working set${sets.length===1?'':'s'}${x.pain?' · Flagged':''}</small>
+          <span>${sets.map(z=>esc(setText(z,e))).join(' · ')||'No checked working sets'}</span>
+        </button>`;
+      }).join('')}`:'<small>Choose an exercise to review its sets or correct a past entry.</small>'}
+  </section>`;
+}
+
+function correctionResults(s,x,query){
+  const current=exercise(s.day,x.id);
+  const choices=allEx.filter(e=>e.id!==x.id&&matchesExerciseSearch(e,query))
+    .sort((a,b)=>Number(b.muscle===current.muscle)-Number(a.muscle===current.muscle)||a.name.localeCompare(b.name));
+  return choices.map(e=>{
+    const used=s.ex.some(other=>other.id===e.id);
+    return `<button class="entryRow" data-candidate="${e.id}" ${used?'disabled':''}>
+      <span>${esc(e.name)}</span><small>${e.muscle} · ${e.unit==='bw'?'Bodyweight':'kg'}${used?' · Already in this workout':''}</small>
+    </button>`;
+  }).join('')||'<p>No matching exercises. Try a different name or muscle group.</p>';
+}
+
+function openCorrection(d,id){
+  const s=session(d),x=s?.ex.find(o=>o.id===id);
+  if(!x)return;
+  const from=exercise(s.day,x.id);
+  const sets=reportSets(x,from);
+  const panel=correctionSheet;
+  panel.innerHTML=`<div class="sheetTop row between"><h2 id="fixTitle">Change exercise</h2><button class="small" id="cancelFix">Cancel</button></div>
+    <p class="eyebrow">${DAY[s.day]} · ${dateFmt(s.date)}</p>
+    <h3>${esc(from.name)}</h3>
+    <p class="muted">${sets.map(({v})=>(v.warm?'Warm-up · ':'')+esc(setText(v,from))).join('<br>')||'No checked sets'}</p>
+    <div id="findFix"><label class="label" for="fixSearch">What did you actually do?</label>
+    <input id="fixSearch" type="search" autocomplete="off" placeholder="Search exercise or muscle group">
+    <div id="fixChoices"></div></div>
+    <div id="reviewFix" hidden></div>`;
+  const search=$('#fixSearch'),results=$('#fixChoices'),review=$('#reviewFix'),find=$('#findFix');
+  $('#cancelFix').onclick=()=>panel.close();
+  search.oninput=()=>{results.innerHTML=correctionResults(s,x,search.value)};
+  search.oninput();
+  results.onclick=ev=>{
+    const button=ev.target.closest('[data-candidate]');
+    if(!button||button.disabled)return;
+    const to=exercise(s.day,button.dataset.candidate);
+    if(!to||to.id===from.id)return;
+    const needsLoad=from.unit==='bw'&&to.unit==='kg';
+    const hidesLoad=from.unit==='kg'&&to.unit==='bw';
+    find.hidden=true;
+    review.hidden=false;
+    review.innerHTML=`<div class="rec"><b>Change to ${esc(to.name)}</b>${to.muscle} · ${to.unit==='bw'?'Bodyweight':'kg'}</div>
+      <p>This changes only ${dateFmt(d)}. Your sets, notes and flags stay with this entry. Your weekly routine stays the same.</p>
+      ${hidesLoad?'<p class="warning">This is a bodyweight exercise. Saved weights will be retained but excluded from charts and reports.</p>':''}
+      ${needsLoad?`<p>Confirm the weight for each checked set.</p>${sets.map(({i,v})=>`<label class="label">Set ${i+1} · ${v.r} reps${v.warm?' · warm-up':''}<input type="number" min="0" max="2000" step="any" inputmode="decimal" placeholder="kg" data-load="${i}" value="${esc(v.w)}"></label>`).join('')}`:''}
+      <p role="alert" class="warning" id="fixError"></p>
+      <button class="primary finish" id="saveFix">Save correction</button>
+      <button class="finish" id="chooseAgain">Choose another exercise</button>`;
+    panel.scrollTop=0;
+    $('#chooseAgain').onclick=()=>{find.hidden=false;review.hidden=true;search.focus()};
+    $('#saveFix').onclick=()=>{
+      const error=$('#fixError');
+      if(session(d)!==s||x.id!==id||!s.ex.includes(x)||s.ex.some(o=>o.id===to.id)){
+        error.textContent='This workout has changed or already includes that exercise. Please check it again.';return;
+      }
+      const updated={...x,id:to.id};
+      if(needsLoad){
+        updated.sets=x.sets.map(z=>({...z}));
+        for(const field of review.querySelectorAll('[data-load]')){
+          const z=updated.sets[Number(field.dataset.load)];
+          z.w=field.value;
+          if(!validSet(z,to)){error.textContent='Enter a weight between 0 and 2000 kg for each checked set.';field.focus();return}
+        }
+      }
+      const i=s.ex.indexOf(x),expanded=$('#trendHistory')?.open;
+      s.ex[i]=updated;
+      save();
+      if(!storageOK){
+        s.ex[i]=x;
+        error.textContent='Could not save on this device. No exercise was changed.';return;
+      }
+      panel.close();
+      render();
+      if(expanded&&$('#trendHistory'))$('#trendHistory').open=true;
+      if(tab==='train')jumpTo(i);
+      if(tab==='progress'&&!expanded)$('#trend')?.scrollIntoView({block:'start'});
+      toast(dateFmt(d)+' · Changed to '+to.name);
+    };
+  };
+  panel.showModal();
+  panel.scrollTop=0;
+}
+document.addEventListener('change',ev=>{
+  if(ev.target.id!=='historyExercise')return;
+  historyExercise=ev.target.value;
+  renderHistory();
+  $('#historyByExercise')?.scrollIntoView({block:'start'});
+});
+document.addEventListener('click',ev=>{
+  const button=ev.target.closest('[data-fix-date]');
+  if(button)openCorrection(button.dataset.fixDate,button.dataset.fixId);
+});
+
+function renderHistory(){let all=Object.values(data.sessions).sort((a,b)=>b.date.localeCompare(a.date));$('#app').innerHTML=`<div class="eyebrow">Training log</div><h1>History</h1>${historyByExercise(all)}${historyExercise?'':`${renderReportPanel('history')}<div class="panel">${all.length?all.map(s=>{let n=s.ex.reduce((a,x)=>a+logged(x,exercise(s.day,x.id)).length,0);return `<div class="historyitem row between"><div class="grow"><h3>${esc(s.actual?ACTUAL[s.date].name:P[s.day].name)}</h3><p class="muted" style="font-size:12px">${dateFmt(s.date)} · ${n} sets · ${s.finished?'Completed':'In progress'}</p></div><button class="small" data-action="openlog" data-val="${s.date}">Open</button></div>`}).join(''):'<p>No workouts recorded yet. Start a session in Workout.</p>'}</div>`}`}
 const allEx=[...new Map([...P.flatMap(p=>p.ex),...Object.values(ACTUAL).flatMap(a=>a.ex),...LIBRARY].map(e=>[e.id,e])).values()];
 let progressOffset=0,trendMode='best';
 const shortDate=d=>dateObj(d).toLocaleDateString('en-AU',{day:'numeric',month:'short'});
@@ -319,7 +453,7 @@ function compareLift({s,x,e,work}){
   }
   return `<button class="lift" data-action="trendFor" data-val="${x.id}"><span>${esc(e.name)}<small>${DAY[s.day]} · ${bw?'BW':fmt(top.w)+' kg'} × ${top.r}${detail}</small></span><b class="${x.pain?'warning':up?'pr':''}">${x.pain?'Flagged':label} ›</b></button>`;
 }
-function performanceChart(points,bw){
+function performanceChart(points,bw,id){
   const loads=points.map(p=>p.best),averages=points.map(p=>p.avg);
   // Give the scales a little headroom so markers stay inside the chart.
   function scale(values,minSpan){
@@ -347,14 +481,14 @@ function performanceChart(points,bw){
       <line class="cursor" x1="${x(points.length-1)}" x2="${x(points.length-1)}" y1="10" y2="150" stroke="#94a7bd" stroke-dasharray="2 3"/>
       <polyline fill="none" stroke="#a9e66e" stroke-width="3" points="${path(loads,left)}"/>
       <polyline fill="none" stroke="#76d5ff" stroke-width="2.5" stroke-dasharray="6 4" points="${path(averages,right)}"/>
-      ${points.map((p,i)=>`<g data-readout="${describe(p)}">
+      ${points.map((p,i)=>`<g data-session="${p.date}" data-readout="${describe(p)}">
         <circle cx="${x(i)}" cy="${left.y(p.best)}" r="4.5" fill="#a9e66e"/>
         <rect x="${x(i)-3}" y="${right.y(p.avg)-3}" width="6" height="6" fill="#76d5ff" stroke="#111b26"/>
       </g>`).join('')}
       <text x="${x(0)}" y="167" text-anchor="middle" fill="#b6c5d4">${shortDate(points[0].date)}</text>
       ${points.length>1?`<text x="298" y="167" text-anchor="middle" fill="#b6c5d4">${shortDate(last.date)}</text>`:''}
     </svg>
-    <output>${describe(last)}</output>
+    <output>${describe(last)}</output>${correctionButton(last.date,id,"Change exercise · "+dateFmt(last.date))}
   </div>`;
 }
 function selectTrendPoint(ev){
@@ -380,6 +514,11 @@ function selectTrendPoint(ev){
   graph.setAttribute('aria-valuenow',i+1);
   graph.setAttribute('aria-valuetext',readout);
   graph.nextElementSibling.textContent=readout;
+  const change=graph.parentElement.querySelector('[data-fix-date]');
+  const d=items[i].dataset.session;
+  change.dataset.fixDate=d;
+  change.textContent='Change exercise · '+dateFmt(d);
+  change.setAttribute('aria-label','Change exercise on '+dateFmt(d));
 }
 document.addEventListener('click',selectTrendPoint);
 document.addEventListener('keydown',selectTrendPoint);
@@ -405,8 +544,8 @@ function renderTrend(){
     <select aria-label="Compare weekday" id="progressSlot"><option value="all">All days</option>${P.map((p,i)=>`<option value="${i}" ${selectedSlot===String(i)?'selected':''}>${DAY[i]} · ${p.short}</option>`).join('')}</select>
     <div class="segments">${options.map(([k,l])=>`<button class="small" data-action="trendMode" data-val="${k}" aria-pressed="${trendMode===k}">${l}</button>`).join('')}</div>
     ${last?`<div class="row between"><div><small>Latest · ${shortDate(last.date)}</small><div class="metric">${fmt(last.best)} ${unit}</div></div><div class="right"><small>Highest · ${fmt(best)} ${unit}</small><div>${prior?delta(last.best-prior.best)+' '+unit+' vs prior':'First session'}</div></div></div>
-    ${trendMode==='best'?performanceChart(series.slice(-12),bw):chart(series.slice(-12),unit)}<small>${trendMode==='best'?'Tap a session for both values':label} · ${series.length>12?"Last 12 of ":""}${series.length} session${series.length===1?"":"s"}</small>
-    <details><summary>View set history</summary>${points.reverse().map(p=>`<div class="historyitem"><b>${dateFmt(p.date)} · ${DAY[p.day]}</b> ${p.flag?'<span class="warning">Flagged</span>':''}<p class="muted">${esc(p.detail)}</p><small>${fmt(p.reps/p.sets)} avg reps per working set</small></div>`).join('')}</details>`:'<p class="muted">No completed working sets for this selection yet.</p>'}`;
+    ${trendMode==='best'?performanceChart(series.slice(-12),bw,e.id):chart(series.slice(-12),unit)}<small>${trendMode==='best'?'Tap a session for both values':label} · ${series.length>12?"Last 12 of ":""}${series.length} session${series.length===1?"":"s"}</small>
+    <details id="trendHistory"><summary>View set history</summary>${points.reverse().map(p=>`<div class="historyitem"><b>${dateFmt(p.date)} · ${DAY[p.day]}</b> ${p.flag?'<span class="warning">Flagged</span>':''}<p class="muted">${esc(p.detail)}</p><small>${fmt(p.reps/p.sets)} avg reps per working set</small>${correctionButton(p.date,e.id)}</div>`).join('')}</details>`:'<p class="muted">No completed working sets for this selection yet.</p>'}`;
 }
 function refreshTrend(){$('#trend').innerHTML=renderTrend()}
 function progressAction(a,v){
