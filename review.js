@@ -236,6 +236,13 @@ const ScanReview=(()=>{
       ${d?'<button type="button" class="finish" data-scan="delete">Delete scan</button>':''}</form>`;
     modal.showModal();modal.scrollTop=0;
   }
+  function scanIssues(v){
+  const issues=[];
+  if(v.fat&&v.lean&&Math.abs(v.fat+v.lean-v.weight)>1)issues.push({key:'weight',msg:'Weight '+fmt(v.weight)+' kg differs from lean + fat ('+fmt(v.lean+v.fat)+' kg). Check weight, lean and fat against the report.'});
+  if(v.percent&&v.fat&&Math.abs(v.percent-v.fat/v.weight*100)>1)issues.push({key:'percent',msg:'Body fat '+fmt(v.percent)+'% differs from fat mass ÷ weight ('+fmt(v.fat/v.weight*100)+'%). Check these three readings.'});
+  for(const [k,label] of fields)if(!['weight','percent','waist','visceral'].includes(k)&&v[k]>v.weight)issues.push({key:k,msg:label+' ('+fmt(v[k])+' kg) exceeds weight ('+fmt(v.weight)+' kg).'});
+  return issues;
+}
   async function loadPhoto(file){
     if(!file)return;
     release();
@@ -254,7 +261,15 @@ const ScanReview=(()=>{
       for(const [k,,max] of fields)if(valid(v[k],max)){
         $('#sc-'+k).value=v[k];n++;
       }
-      status.textContent=n||hasDate?`Read ${n} of ${fields.length} measurements. ${hasDate?'':'Enter the date. '}Check every number against the original. Correct errors or fill blanks before saving.`:'Layout not recognised. Choose another image or enter the numbers below.';
+      let note='';
+      if(valid(v.lean,500)&&valid(v.fat,500)&&(!valid(v.weight,500)||Math.abs(v.weight-v.lean-v.fat)>1)){
+        const suggestion=Math.round((v.lean+v.fat)*10)/10;
+        if(valid(suggestion,500)){
+          $('#sc-weight').value=suggestion;
+          note=' Weight suggested from lean + fat: '+fmt(suggestion)+' kg (OCR read '+(v.weight??'nothing')+'). Confirm against the screenshot.';
+        }
+      }
+      status.textContent=n||hasDate?`Read ${n} of ${fields.length} measurements. ${hasDate?'':'Enter the date. '}Check every number against the original. Correct errors or fill blanks before saving.${note}`:'Layout not recognised. Choose another image or enter the numbers below.';
     }catch{if(token===sequence)status.textContent='Could not read this image. Try a full screenshot or enter readings below.'}
     finally{if(token===sequence)$('#scSave').disabled=false}
   }
@@ -277,10 +292,13 @@ const ScanReview=(()=>{
     if(previous)delete next[previous];
     next[d]=v;
     try{validate(next)}catch(e){error.textContent=e.message;return}
-    if((v.fat&&v.lean&&Math.abs(v.fat+v.lean-v.weight)>1)||
-       (v.percent&&v.fat&&Math.abs(v.percent-v.fat/v.weight*100)>1)||
-       fields.some(([k])=>!['percent','waist','visceral'].includes(k)&&v[k]>v.weight)){
-      error.textContent='These readings do not match the weight. Check fat, lean mass, percentage and decimal points.';return;
+    const issues=scanIssues(v);
+    if(issues.length){
+      error.textContent=issues.map(i=>i.msg).join(' ');
+      const field=$('#sc-'+issues[0].key);
+      field?.scrollIntoView({block:'center'});field?.focus({preventScroll:true});
+      alert(error.textContent);
+      return;
     }
     storeBook(next);
   });

@@ -20,6 +20,14 @@ const Nutrition=(()=>{
     for(const [d,g] of Object.entries(n.goals)){
       if(!dayOK(d)||!nutrients(g)||!goals.includes(g.aim)||!positive(g.kcal))fail();
     }
+    if(n.recipes!==undefined){
+      if(!Array.isArray(n.recipes)||n.recipes.length>2000)fail();
+      for(const r of n.recipes){
+        if(!isObj(r)||typeof r.name!=='string'||!r.name.trim()||r.name.length>180||!Number.isFinite(r.servings)||r.servings<1||r.servings>1000||!Array.isArray(r.ingredients)||!r.ingredients.length||r.ingredients.length>200)fail();
+        validate({goals:{},days:{[today()]:r.ingredients}});
+        const v=recipeValues(r);if(!nutrients(v)||v.kcal==null)fail();
+      }
+    }
     for(const [d,entries] of Object.entries(n.days)){
       if(!dayOK(d)||!Array.isArray(entries))fail();
       for(const f of entries)if(!isObj(f)||typeof f.name!=='string'||!f.name.trim()||f.name.length>180||
@@ -29,6 +37,7 @@ const Nutrition=(()=>{
     }
   }
   let day=today(),calendarToday=day,meal='',stream=null,loop=0,run=0,request=null;
+  let recipeDraft=null,recipeIndex=-1,ingredientMode=false,ingredientIndex=-1;
   const book=()=>data.nutrition||{goals:{},days:{}};
   const goalAt=d=>book().goals[Object.keys(book().goals).filter(k=>k<=d).sort().at(-1)];
   const entries=d=>book().days[d]||[];
@@ -111,7 +120,7 @@ const Nutrition=(()=>{
     $('#app').innerHTML=`<div id="foodPage"><div class="row between"><h1>Nutrition</h1>${action('today','Today','small')}</div>
     <div class="foodDate">${action('date','‹','',addDays(day,-1))}<input type="date" aria-label="Food diary date" id="foodDay" value="${day}">${action('date','›','',addDays(day,1))}</div>
     ${summary(day,items)}
-    <div class="foodActions">${action('scan',scanIcon+' Scan barcode','primary')}${action('add','+ Add food')}</div>
+    <div class="foodActions">${action('scan',scanIcon+' Scan barcode','primary')}${action('add','+ Add food')}</div><button class="finish" data-food="recipes">Saved recipes · ${(book().recipes||[]).length} ›</button>
     <section class="panel"><h2>Food diary</h2>
     ${meals.map(m=>{
       const group=items.filter(f=>f.meal===m);
@@ -119,7 +128,7 @@ const Nutrition=(()=>{
         ${group.map(f=>`<button class="foodRow" data-food="edit" data-value="${items.indexOf(f)}"><span class="grow">${esc(f.name)}<small>${amount(f)} · ${f.values.protein==null?'Protein unknown':val(scale(f)*f.values.protein)+' g protein'}</small></span><b>${val(f.values.kcal*scale(f))} kcal ›</b></button>`).join('')}`;
     }).join('')}</section>
     ${weekPanel()}
-    <small>Saved on this device. JSON backups include your food diary and goals. Product data from ${credit}. Check values against the label.</small></div>`;
+    <small>Saved on this device. JSON backups include your food diary, goals and recipes. Product data from ${credit}. Check values against the label.</small></div>`;
     $('#foodDay').onchange=ev=>{if(dayOK(ev.target.value)){day=ev.target.value;renderFood()}};
   }
   function stop(){
@@ -127,8 +136,9 @@ const Nutrition=(()=>{
     stream?.getTracks().forEach(t=>t.stop());stream=null;
     const video=$('#foodVideo');if(video)video.srcObject=null;
   }
-  function close(){stop();sheet.close()}
-  sheet.addEventListener('close',()=>{if(!sheet.open){stop();sheet.replaceChildren()}});
+  function close(){stop();recipeDraft=null;recipeIndex=-1;ingredientMode=false;ingredientIndex=-1;sheet.close()}
+  sheet.addEventListener('cancel',ev=>{if(recipeDraft){ev.preventDefault();if(ingredientMode)drawRecipe();else if(confirm('Discard unsaved recipe changes?'))close();}});
+  sheet.addEventListener('close',()=>{if(!sheet.open){stop();recipeDraft=null;recipeIndex=-1;ingredientMode=false;ingredientIndex=-1;sheet.replaceChildren()}});
   window.addEventListener('pagehide',stop);
   document.addEventListener('visibilitychange',()=>{if(document.hidden&&$('#foodVideo')){stop();$('#scanInfo').textContent='Camera paused. Tap Scan again to restart.'}});
   function show(title,html){
@@ -167,9 +177,53 @@ const Nutrition=(()=>{
     }
     return foods;
   }
+  function recipeList(){ 
+  const list=book().recipes||[];
+  show('Saved recipes',`<button class="primary finish" data-food="newRecipe">+ Create recipe</button><p class="muted">Choose a saved recipe to log a portion. Editing a recipe does not change earlier diary entries.</p>${list.map((r,i)=>{const v=recipeValues(r);return `<div class="historyitem"><div class="row between"><div class="grow"><b>${esc(r.name)}</b><small style="display:block">${r.ingredients.length} ingredients · ${val(r.servings)} portions · ${val(v.kcal)} kcal/portion</small></div>${action('logRecipe','Log','primary small',i)}${action('editRecipe','Edit','small',i)}</div><small>${v.protein==null?'Protein incomplete':val(v.protein)+' g protein'} · ${v.carbs==null?'Carbs incomplete':val(v.carbs)+' g carbs'} · ${v.fat==null?'Fat incomplete':val(v.fat)+' g fat'} per portion</small></div>`}).join('')||'<p>No saved recipes yet.</p>'}`);
+}
+  function recipeValues(r){
+  const {sums,missing}=totals(r.ingredients);
+  return Object.fromEntries(keys.map(k=>[k,missing[k]||sums[k]==null?null:round(sums[k]/r.servings)]));
+}
+  function beginRecipe(idx=-1){
+  const old=(book().recipes||[])[idx];
+  recipeDraft=old?{name:old.name,servings:old.servings,ingredients:old.ingredients.map(f=>({...f,values:{...f.values}}))}:{name:'',servings:1,ingredients:[]};
+  recipeIndex=old?idx:-1;ingredientMode=false;ingredientIndex=-1;drawRecipe();
+}
+  function drawRecipe(){
+  ingredientMode=false;ingredientIndex=-1;
+  const d=recipeDraft;
+  show(recipeIndex>=0?'Edit recipe':'Create recipe',`<form id="recipeForm"><label class="label">Recipe name<input id="recipeName" maxlength="180" required placeholder="e.g. Chicken and rice" value="${esc(d.name)}"></label><label class="label">Portions in the whole batch<input id="recipeServings" type="number" inputmode="decimal" min="1" max="1000" step="any" required value="${esc(d.servings)}"></label><p class="muted">Enter the quantities used in the entire batch. Include oils, sauces and seasonings if applicable.</p><h3>Ingredients (${d.ingredients.length})</h3>${d.ingredients.map((f,i)=>`<div class="historyitem"><div class="row between"><div class="grow"><b>${esc(f.name)}</b><small style="display:block">${amount(f)} · ${val(totals([f]).sums.kcal)} kcal</small></div>${action('editIngredient','Edit','small',i)}${action('removeIngredient','Remove','small danger',i)}</div></div>`).join('')}<button type="button" class="finish" data-food="addIngredient">+ Add ingredient</button><div id="recipePreview" class="foodPreview" style="margin-top:12px"></div><button class="primary finish" type="submit">Save recipe</button>${recipeIndex>=0?action('deleteRecipe','Delete recipe','danger finish',recipeIndex):''}</form>`);
+  const form=$('#recipeForm');
+  function capture(){d.name=$('#recipeName').value;d.servings=num($('#recipeServings').value);}
+  function update(){
+    capture();
+    const {sums,missing}=totals(d.ingredients);
+    const v=d.servings>=1?recipeValues(d):null;
+    $('#recipePreview').innerHTML=`<b>Whole batch · ${val(sums.kcal)} kcal</b>${v?`<p><b>Per portion · ${val(v.kcal)} kcal</b></p><div class="foodTriple">${main.slice(1).map(k=>`<span>${fields[k]}<br><b>${val(v[k])} g</b></span>`).join('')}</div>`:'<p>Enter the number of portions.</p>'}${d.ingredients.length&&keys.some(k=>missing[k])?'<small>Some nutrients are missing from ingredient labels. Unknown recipe totals remain blank rather than being counted as zero.</small>':''}`;
+  }
+  form.oninput=update;update();
+  form.onsubmit=ev=>{
+    ev.preventDefault();capture();
+    const name=d.name.trim();
+    if(!name||!d.ingredients.length){$('#foodError').textContent='Enter a name and add at least one ingredient.';return;}
+    const list=(book().recipes||[]).slice(),record={name,servings:d.servings,ingredients:d.ingredients};
+    if(recipeIndex>=0)list[recipeIndex]=record;else list.push(record);
+    try{commit({...book(),recipes:list},'Recipe saved');}catch(err){$('#foodError').textContent=err.message;}
+  };
+}
+  function chooseIngredient(i=-1){
+  ingredientMode=true;ingredientIndex=i;
+  if(i>=0)editFood(recipeDraft.ingredients[i]);else addFood();
+}
+  function logRecipe(i){
+  const r=(book().recipes||[])[i];if(!r)return;
+  editFood({name:r.name,code:'',source:'recipe',unit:'serving',qty:1,byServe:true,portion:null,values:recipeValues(r),meal},-1,'Saved recipe · nutrition per portion. Choose how many portions you ate.');
+}
   function addFood(){
-    const list=recent();
-    show('Add food',`<div class="grid2">${action('scan','Scan barcode','primary')}${action('manual','Enter label')}</div>
+    const list=recent().filter(f=>!ingredientMode||f.source!=='recipe');
+    if(ingredientMode){const seen=new Set(list.map(f=>f.code||f.name.toLowerCase()));for(const f of (book().recipes||[]).flatMap(r=>r.ingredients)){const key=f.code||f.name.toLowerCase();if(!seen.has(key)){seen.add(key);list.push(f);}}}
+    show(ingredientMode?'Add ingredient':'Add food',`${ingredientMode?'':action('recipes','Saved recipes','finish')}<div class="grid2">${action('scan','Scan barcode','primary')}${action('manual','Enter label')}</div>
       <label class="label" for="typedCode">Product barcode</label><div class="row"><input id="typedCode" class="grow" inputmode="numeric" aria-label="Barcode number" placeholder="Type barcode digits">${action('lookup','Find')}</div>
       <small>New barcodes are looked up on Open Food Facts.</small>
       ${list.length?`<h3>My foods</h3><input id="foodSearch" type="search" placeholder="Search saved foods" aria-label="Search saved foods"><div id="recentFoods"></div>`:'<p class="muted">Foods you log will appear here for quick entry next time.</p>'}`);
@@ -186,7 +240,7 @@ const Nutrition=(()=>{
   }
   function editFood(f={},idx=-1,note=''){
     const v=f.values||{},basis=f.unit||'serving';
-    show(idx>=0?'Edit food':'Log food',`
+    show(ingredientMode?(ingredientIndex>=0?'Edit ingredient':'Add ingredient'):idx>=0?'Edit food':'Log food',`
       ${note?`<p class="muted">${esc(note)}</p>`:''}
       <form id="foodForm">
       <label class="label">Food name<input id="foodName" required maxlength="180" placeholder="e.g. Chicken and rice" value="${esc(f.name)}"></label>
@@ -201,7 +255,7 @@ const Nutrition=(()=>{
       <div class="grid2">${keys.slice(1).map(k=>input('nut-'+k,fields[k]+' ('+unit(k)+')',v[k])).join('')}</div>
       <small>Use the same column on the pack for every value. Leave unknown nutrients blank.</small></details>
       ${f.code?`<small>Barcode ${esc(f.code)} · ${f.source==='off'?credit:'Label entry'}</small>`:''}
-      <button class="primary finish" id="logFood">${idx>=0?'Save changes':'Add to diary'}</button>
+      <button class="primary finish" id="logFood">${ingredientMode?'Save ingredient':idx>=0?'Save changes':'Add to diary'}</button>
       ${idx>=0?action('delete','Remove entry','danger finish',idx):''}</form>`);
     const form=$('#foodForm'),unitField=$('#basis'),qty=$('#qty'),mode=$('#portionMode'),size=$('#portion');
     const configure=(byServe)=>{
@@ -212,11 +266,12 @@ const Nutrition=(()=>{
       size.parentElement.firstChild.textContent='One serving ('+u+')';
     };
     configure(f.byServe);
+    if(f.source==='recipe'&&!ingredientMode)unitField.disabled=true;
     function read(){
       const values={};
       for(const k of keys)values[k]=num($('#nut-'+k).value);
       if(values.kcal!=null&&$('#energyUnit').value==='kJ')values.kcal=round(values.kcal/4.184);
-      return {name:$('#foodName').value.trim(),code:f.code||'',source:f.source==='off'?'off':'label',unit:unitField.value,
+      return {name:$('#foodName').value.trim(),code:f.code||'',source:f.source==='off'?'off':f.source==='recipe'?'recipe':'label',unit:unitField.value,
         meal:$('#foodMeal').value,qty:num(qty.value),portion:num(size.value),byServe:mode.value==='serving',values};
     }
     function preview(){
@@ -229,7 +284,7 @@ const Nutrition=(()=>{
       const balance=g?Math.round((g.kcal-after)*10)/10:0;
       box.innerHTML=`<b>${val(sums.kcal)} kcal · ${amount(item)}</b>
         <div class="foodTriple">${main.slice(1).map(k=>`<span>${fields[k]}<br><b>${val(sums[k])} g</b></span>`).join('')}</div>
-        ${g?`<small class="${balance<0?'warning':''}">After this entry · ${balance===0?'at goal':val(Math.abs(balance))+' kcal '+(balance<0?'over goal':'remaining')}</small>`:''}`;
+        ${g&&!ingredientMode?`<small class="${balance<0?'warning':''}">After this entry · ${balance===0?'at goal':val(Math.abs(balance))+' kcal '+(balance<0?'over goal':'remaining')}</small>`:''}`;
     }
     unitField.onchange=()=>{
       configure(false);size.value='';qty.value=unitField.value==='serving'?1:100;
@@ -243,6 +298,11 @@ const Nutrition=(()=>{
       ev.preventDefault();
       const item=read();
       if(!item.name){$('#foodError').textContent='Enter the food name.';$('#foodName').focus();return}
+      if(ingredientMode&&recipeDraft){
+        if(recipeDraft.ingredients.length>=200&&ingredientIndex<0){$('#foodError').textContent='Maximum 200 ingredients.';return;}
+        if(ingredientIndex>=0)recipeDraft.ingredients[ingredientIndex]=item;else recipeDraft.ingredients.push(item);
+        drawRecipe();return;
+      }
       const list=entries(day).slice();
       if(idx>=0)list[idx]=item;else list.push(item);
       commit({...book(),days:{...book().days,[day]:list}},idx>=0?'Food updated':'Added to '+item.meal.toLowerCase());
@@ -350,7 +410,15 @@ const Nutrition=(()=>{
     const b=ev.target.closest('button[data-food]');
     if(!b||tab!=='nutrition')return;
     const a=b.dataset.food,v=b.dataset.value;
-    if(a==='close'){close();return}
+    if(a==='close'){if(ingredientMode&&recipeDraft){drawRecipe();return;}if(recipeDraft&&!confirm('Discard unsaved recipe changes?'))return;close();return}
+    if(a==='recipes'){if(!sheet.open)meal=mealNow();else meal=meal||mealNow();recipeList();return}
+    if(a==='newRecipe'){beginRecipe();return}
+    if(a==='editRecipe'){beginRecipe(+v);return}
+    if(a==='logRecipe'){logRecipe(+v);return}
+    if(a==='addIngredient'){chooseIngredient();return}
+    if(a==='editIngredient'){chooseIngredient(+v);return}
+    if(a==='removeIngredient'&&recipeDraft){recipeDraft.ingredients.splice(+v,1);drawRecipe();return}
+    if(a==='deleteRecipe'&&recipeDraft&&confirm('Delete this saved recipe? Past diary entries stay unchanged.')){const list=(book().recipes||[]).filter((_,i)=>i!==+v);commit({...book(),recipes:list},'Recipe deleted');return}
     if(a==='today'||a==='date'){day=a==='today'?today():v;renderFood();window.scrollTo(0,0);return}
     if(a==='goals'){setGoals();return}
     if(a==='add'){meal=v||mealNow();addFood();return}

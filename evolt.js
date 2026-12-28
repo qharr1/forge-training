@@ -29,7 +29,7 @@ const EvoltReader=(()=>{
       if(dark>(small?111:116)&&i<end){
         if(!start)start=i;
       }else if(start){
-        if((mode==='waist'||mode==='int'||mode==='weight')&&last&&start-last>=3)break;
+        if((mode==='waist'||mode==='int'||mode==='weight'&&str.length>=3)&&last&&start-last>=3)break;
         const digit=classify(ink,start,i,y);
         if(digit==='/')break;
         str+=digit;last=i;start=0;
