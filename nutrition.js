@@ -365,5 +365,5 @@ const Nutrition=(()=>{
       commit({...book(),days},'Entry removed');
     }
   });
-  return {render:renderFood,validate};
+  return {render:renderFood,validate,totals,goalAt};
 })();
