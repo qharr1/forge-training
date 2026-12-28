@@ -28,3 +28,5 @@
 .scCheck input{flex-shrink:0}
 #scError,#scSheet [data-scan=delete]{color:var(--warn)}
 #scSheet{width:min(96%,520px);max-height:88dvh;overflow-y:auto}
+
+#scCheckValues:not([hidden]){color:var(--warn);background:rgba(255,190,90,.08);padding:10px 12px;border:1px solid var(--warn);border-radius:10px;line-height:1.5;font-size:14px}

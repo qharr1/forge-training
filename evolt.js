@@ -20,13 +20,13 @@ const EvoltReader=(()=>{
     const [a,b]=Object.keys(scores).sort((a,b)=>scores[a]-scores[b]);
     return scores[a]>670||scores[b]-scores[a]<18?'?':a;
   }
-  function read(ink,x,y,mode){
+  function read(ink,x,y,mode,offset=0){
     const small=mode==='segment'||mode==='waist',end=x+(mode==='date'?69:40);
     let start=0,str='',last=0;
     for(let i=x+3;i<=end;i++){
       let dark=0;
       for(let j=y-7;j<=y+7;j++)dark=Math.max(dark,ink(i,j));
-      if(dark>(small?111:116)&&i<end){
+      if(dark>((small?111:116)+offset)&&i<end){
         if(!start)start=i;
       }else if(start){
         if((mode==='waist'||mode==='int'||mode==='weight'&&str.length>=3)&&last&&start-last>=3)break;
@@ -42,12 +42,12 @@ const EvoltReader=(()=>{
     if(mode==='dec'||mode==='weight'||mode==='pct')return [2,3,4].includes(str.length)?+str/10:null;
     return +str;
   }
-  function extract(image){
+  function extractPass(image,dx,dy,offset=0){
     const c=document.createElement('canvas'),ctx=c.getContext('2d',{willReadFrequently:true});
     c.width=707;c.height=Math.round(image.naturalHeight*707/image.naturalWidth);
     if(c.height<600||c.height>4200)return {};
     ctx.imageSmoothingQuality='high';
-    ctx.drawImage(image,0,0,c.width,c.height);
+    ctx.drawImage(image,dx,dy,c.width,c.height);
     const bytes=ctx.getImageData(0,0,c.width,c.height).data;
     const ink=(x,y)=>{let p=4*(707*y+x);return 255-Math.round(.299*bytes[p]+.587*bytes[p+1]+.114*bytes[p+2])};
     // Find horizontal white input bands so status bar height and vertical scroll can vary.
@@ -73,7 +73,57 @@ const EvoltReader=(()=>{
       torso:[22,8],torsof:[158,8],ll:[22,9],llf:[158,9],rl:[417,9],rlf:[551,9]
     };
     const fields={};
-    for(const [key,[x,r,type='segment']] of Object.entries(cells))fields[key]=read(ink,x,row[r],type);
+    for(const [key,[x,r,type='segment']] of Object.entries(cells))fields[key]=read(ink,x,row[r],type,offset);
+    return fields;
+  }
+  function extract(image){
+    const first=extractPass(image,0,0);
+    if(image.naturalWidth===707&&Object.keys(first).length===19&&Object.values(first).every(v=>v!=null)&&Math.abs(first.weight-first.lean-first.fat)<.3&&Math.abs(first.percent-first.fat/first.weight*100)<.3)return first;
+    const passes=[first,...[[-.3,0],[.3,0],[0,-.3],[0,.3],[-.3,-.3],[.3,.3],[-.3,.3],[.3,-.3],[0,0,-10],[0,0,-20],[0,0,10]].map(args=>extractPass(image,...args))];
+    const fields={},uncertain=[];
+    // Re-sample the original at subpixel offsets. Compression and resizing can
+    // change a single digit; agreement across independent alignments is safer.
+    for(const key of new Set(passes.flatMap(p=>Object.keys(p)))){
+      const votes=new Map();
+      for(const pass of passes){
+        const value=pass[key];
+        if(value!=null)votes.set(value,(votes.get(value)||0)+1);
+      }
+      const ranked=[...votes].sort((a,b)=>b[1]-a[1]||Number(b[0]===first[key])-Number(a[0]===first[key]));
+      if(!ranked.length){fields[key]=null;continue}
+      // A clearly leading repeat reading wins. Do not fill a field from an
+      // isolated alternative that the original alignment did not recognise.
+      const [value,count]=ranked[0];
+      if(ranked.length>1&&ranked[1][1]>=2&&count<ranked[1][1]*3)uncertain.push(key);
+      fields[key]=count>=2&&(ranked.length===1||count>ranked[1][1])?value:count===1&&ranked.length===1&&first[key]===value?value:null;
+    }
+    // Basic cross-check: choose an observed candidate rather than guessing a
+    // missing digit when the other three total-body readings support it.
+    const keys=['weight','lean','fat','percent'];
+    const loss=v=>Math.abs(v.weight-v.lean-v.fat)+Math.abs(v.percent-v.fat/v.weight*100);
+    if(keys.every(k=>Number.isFinite(fields[k])&&fields[k]>0)){
+      const initial={...fields};
+      if(loss(initial)>.6){
+        const candidates=[];
+        for(const key of keys)for(const value of new Set(passes.map(p=>p[key]))){
+          if(!Number.isFinite(value)||value<=0||value===initial[key])continue;
+          const proposed={...initial,[key]:value};
+          if(loss(proposed)<.4)candidates.push({key,value,error:loss(proposed)});
+        }
+        candidates.sort((a,b)=>a.error-b.error);
+        if(candidates.length===1||candidates.length>1&&candidates[1].error-candidates[0].error>.2){
+          const {key,value}=candidates[0];fields[key]=value;
+        }
+      }
+    }
+    // Uncertain segmented readings should be left blank rather than quietly
+    // logging implausible totals. The original is available for manual review.
+    const limbs=['la','ra','ll','rl'];
+    if(fields.lean){
+      for(const k of ['la','ra'])if(fields[k]>fields.lean*.25)fields[k]=null;
+      if(fields.torso!=null&&limbs.some(k=>fields[k]!=null&&fields[k]>fields.torso))fields.torso=null;
+    }
+    if(uncertain.length)fields.uncertain=uncertain;
     return fields;
   }
   return {extract};

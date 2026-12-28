@@ -230,6 +230,7 @@ const ScanReview=(()=>{
       <small id="scStatus" role="status">Use a full-width metric sheet with the date and both legs visible. Or enter readings manually.</small>
       <details id="scPreview" hidden><summary>Check original screenshot</summary><img alt="Selected Evolt result sheet"></details>`}
       <form id="scForm"><label class="label">Scan date<input type="date" id="scDate" min="2000-01-01" max="${today()}" required value="${d}"></label>
+      <p id="scCheckValues" role="status" hidden></p>
       <div class="scInputs">${fields.map(([k,label,max,unit='kg'],i)=>`${i===8?'<h3>Segmental readings</h3>':''}<label>${label}${unit?' ('+unit+')':''}${k==='weight'?' *':''}<input type="number" inputmode="decimal" step="0.01" min="0.01" max="${max}" id="sc-${k}" value="${current[k]??''}" placeholder="${k==='weight'?'Required':'Optional'}" ${k==='weight'?'required':''}></label>`).join('')}</div>
       <label class="row scCheck"><input type="checkbox" id="scChecked" required> I checked the date, units and readings.</label>
       <p role="alert" id="scError"></p><button class="primary finish" id="scSave">Save scan</button>
@@ -237,18 +238,35 @@ const ScanReview=(()=>{
     modal.showModal();modal.scrollTop=0;
   }
   function scanIssues(v){
-  const issues=[];
-  if(v.fat&&v.lean&&Math.abs(v.fat+v.lean-v.weight)>1)issues.push({key:'weight',msg:'Weight '+fmt(v.weight)+' kg differs from lean + fat ('+fmt(v.lean+v.fat)+' kg). Check weight, lean and fat against the report.'});
-  if(v.percent&&v.fat&&Math.abs(v.percent-v.fat/v.weight*100)>1)issues.push({key:'percent',msg:'Body fat '+fmt(v.percent)+'% differs from fat mass ÷ weight ('+fmt(v.fat/v.weight*100)+'%). Check these three readings.'});
-  for(const [k,label] of fields)if(!['weight','percent','waist','visceral'].includes(k)&&v[k]>v.weight)issues.push({key:k,msg:label+' ('+fmt(v[k])+' kg) exceeds weight ('+fmt(v.weight)+' kg).'});
-  return issues;
-}
+    const issues=[];
+    if(!valid(v.weight,500))return issues;
+    const hasMass=valid(v.fat,500)&&valid(v.lean,500);
+    if(hasMass&&Math.abs(v.fat+v.lean-v.weight)>0.6){
+      issues.push({key:'weight',msg:'Weight '+fmt(v.weight)+' kg differs from lean + fat ('+fmt(v.lean+v.fat)+' kg). Check the three readings. Weight minus lean gives '+fmt(Math.round((v.weight-v.lean)*10)/10)+' kg fat.'});
+    }
+    if(v.percent&&v.fat&&Math.abs(v.percent-v.fat/v.weight*100)>0.6){
+      issues.push({key:'percent',msg:'Body fat '+fmt(v.percent)+'% differs from fat mass ÷ weight ('+fmt(v.fat/v.weight*100)+'%). Check body fat %, fat mass and weight.'});
+    }
+    for(const [k,label] of fields)if(!['weight','percent','waist','visceral'].includes(k)&&v[k]>v.weight)issues.push({key:k,msg:label+' ('+fmt(v[k])+' kg) exceeds weight ('+fmt(v.weight)+' kg).'});
+    return issues;
+  }
+  function inputReadings(){
+    const result={};
+    for(const [k] of fields){const value=$('#sc-'+k).value;if(value!=='')result[k]=Number(value)}
+    return result;
+  }
+  function showIssues(v){
+    const issues=scanIssues(v),box=$('#scCheckValues');
+    box.hidden=!issues.length;
+    box.textContent=issues.length?'Check these readings against the original: '+issues.map(i=>i.msg).join(' '):'';
+    return issues;
+  }
   async function loadPhoto(file){
     if(!file)return;
     release();
     const token=sequence;
     const status=$('#scStatus'),preview=$('#scPreview'),image=preview.querySelector('img');
-    $('#scForm').reset();$('#scError').textContent='';$('#scSave').disabled=true;
+    $('#scForm').reset();$('#scError').textContent='';$('#scCheckValues').hidden=true;$('#scSave').disabled=true;
     preview.hidden=true;status.textContent='Reading on this device…';
     try{
       url=URL.createObjectURL(file);image.src=url;await image.decode();
@@ -262,13 +280,16 @@ const ScanReview=(()=>{
         $('#sc-'+k).value=v[k];n++;
       }
       let note='';
-      if(valid(v.lean,500)&&valid(v.fat,500)&&(!valid(v.weight,500)||Math.abs(v.weight-v.lean-v.fat)>1)){
+      if(valid(v.lean,500)&&valid(v.fat,500)&&!valid(v.weight,500)&&valid(v.percent,100)&&Math.abs(v.percent-v.fat/(v.lean+v.fat)*100)<.6){
         const suggestion=Math.round((v.lean+v.fat)*10)/10;
         if(valid(suggestion,500)){
           $('#sc-weight').value=suggestion;
           note=' Weight suggested from lean + fat: '+fmt(suggestion)+' kg (OCR read '+(v.weight??'nothing')+'). Confirm against the screenshot.';
         }
       }
+      showIssues(inputReadings());
+      const uncertain=fields.filter(([k])=>v.uncertain?.includes(k)).map(([,label])=>label);
+      if(uncertain.length)note+=' Double-check: '+uncertain.join(', ')+'.';
       status.textContent=n||hasDate?`Read ${n} of ${fields.length} measurements. ${hasDate?'':'Enter the date. '}Check every number against the original. Correct errors or fill blanks before saving.${note}`:'Layout not recognised. Choose another image or enter the numbers below.';
     }catch{if(token===sequence)status.textContent='Could not read this image. Try a full screenshot or enter readings below.'}
     finally{if(token===sequence)$('#scSave').disabled=false}
@@ -280,24 +301,22 @@ const ScanReview=(()=>{
     modal.close();renderPage();toast('Scan history updated');
   }
   modal.addEventListener('input',ev=>{
-    if(ev.target.id!=='scChecked')$('#scChecked').checked=false;
+    if(ev.target.id!=='scChecked'){$('#scChecked').checked=false;if(ev.target.id.startsWith('sc-')){ $('#scError').textContent='';showIssues(inputReadings()); }}
   });
   modal.addEventListener('submit',ev=>{
     ev.preventDefault();
-    const d=$('#scDate').value,v={},next={...scans()},error=$('#scError');
+    const d=$('#scDate').value,v=inputReadings(),next={...scans()},error=$('#scError');
     if($('#scSave').disabled||!$('#scChecked').checked)return error.textContent='Confirm the date and readings first.';
     if(!dateOK(d)||d>today())return error.textContent='Check the scan date.';
     if(d!==previous&&next[d])return error.textContent='A scan already exists for this date. Edit it from Scan history.';
-    for(const [k] of fields)if($('#sc-'+k).value!=='')v[k]=Number($('#sc-'+k).value);
     if(previous)delete next[previous];
     next[d]=v;
     try{validate(next)}catch(e){error.textContent=e.message;return}
-    const issues=scanIssues(v);
+    const issues=showIssues(v);
     if(issues.length){
       error.textContent=issues.map(i=>i.msg).join(' ');
       const field=$('#sc-'+issues[0].key);
       field?.scrollIntoView({block:'center'});field?.focus({preventScroll:true});
-      alert(error.textContent);
       return;
     }
     storeBook(next);
