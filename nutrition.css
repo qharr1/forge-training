@@ -45,3 +45,29 @@
 @media(max-width:370px){.foodActions button{font-size:13px}.energy{gap:12px}.energy h2{font-size:17px}#foodPage .foodMacro small{font-size:12px}.foodMacro b{font-size:15px}.foodRing strong{font-size:17px}}
 .foodInsight{font-size:14px;color:#ffda9e;border-left:3px solid var(--warn);background:#211e1b;margin:12px 0;padding:9px 12px;border-radius:7px}
 #foodSheet .row+small{margin-top:6px}
+
+/* Shared search UI for diary foods and recipe ingredients. */
+.foodSearchForm{margin:0 0 10px}
+.foodSearchBox{gap:7px;margin:6px 0}
+#foodSheet .foodSearchBox input{min-width:0;min-height:48px;font-size:16px;}
+.foodSearchBox button{flex:none;min-height:48px;padding:0 13px}
+.searchScope{gap:10px;align-items:center}
+.searchScope small{flex:1;margin:0}
+.searchScope select{width:auto;max-width:125px;font-size:13px;padding:6px 8px;min-height:36px}
+.foodSearchActions{display:flex;gap:7px;flex-wrap:wrap;margin:13px 0 6px}
+.foodSearchActions button{flex:1;min-height:42px;padding:6px 8px;font-size:13px;display:flex;align-items:center;justify-content:center;gap:4px}
+.foodSearchActions svg{width:19px;height:19px}
+#foodSheet .typedBarcode{margin:5px 0 14px}
+.typedBarcode summary{font-size:14px;color:var(--muted)!important}
+.foodResultSection{border-top:1px solid var(--line);margin:12px 0 16px}
+#foodSheet .foodResultSection h3{margin:12px 0;font-size:16px}
+.foodResultSection .row small{white-space:nowrap}
+.foodResult{border-top:1px solid var(--line);border-radius:0;padding:12px 2px;min-height:62px}
+.foodResult .foodResultName{display:block;color:var(--text);font-size:15px;line-height:1.35;white-space:normal}
+.foodResult small{font-size:12px;line-height:1.5;overflow-wrap:anywhere}
+.foodResultAdd{display:grid;place-items:center;width:30px;height:30px;flex:none;border-radius:9px;color:var(--accent);background:#223a32;font-size:22px}
+.foodSearchStatus{font-size:13px;color:var(--muted);margin:0 0 10px}
+.foodQuick{margin:14px 0}
+.foodQuick>div{display:flex;flex-wrap:wrap;gap:7px;margin-top:8px}
+.foodQuick button{font-size:13px;padding:7px 12px;min-height:36px}
+@media(max-width:365px){.foodSearchActions button{font-size:12px;padding:5px}.foodResult .foodResultName{font-size:14px}.searchScope select{max-width:105px}}

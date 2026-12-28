@@ -120,7 +120,7 @@ const Nutrition=(()=>{
     $('#app').innerHTML=`<div id="foodPage"><div class="row between"><h1>Nutrition</h1>${action('today','Today','small')}</div>
     <div class="foodDate">${action('date','‹','',addDays(day,-1))}<input type="date" aria-label="Food diary date" id="foodDay" value="${day}">${action('date','›','',addDays(day,1))}</div>
     ${summary(day,items)}
-    <div class="foodActions">${action('scan',scanIcon+' Scan barcode','primary')}${action('add','+ Add food')}</div><button class="finish" data-food="recipes">Saved recipes · ${(book().recipes||[]).length} ›</button>
+    <div class="foodActions">${action('add','Search / add food','primary')}${action('scan',scanIcon+' Barcode')}</div><button class="finish" data-food="recipes">Saved recipes · ${(book().recipes||[]).length} ›</button>
     <section class="panel"><h2>Food diary</h2>
     ${meals.map(m=>{
       const group=items.filter(f=>f.meal===m);
@@ -128,7 +128,7 @@ const Nutrition=(()=>{
         ${group.map(f=>`<button class="foodRow" data-food="edit" data-value="${items.indexOf(f)}"><span class="grow">${esc(f.name)}<small>${amount(f)} · ${f.values.protein==null?'Protein unknown':val(scale(f)*f.values.protein)+' g protein'}</small></span><b>${val(f.values.kcal*scale(f))} kcal ›</b></button>`).join('')}`;
     }).join('')}</section>
     ${weekPanel()}
-    <small>Saved on this device. JSON backups include your food diary, goals and recipes. Product data from ${credit}. Check values against the label.</small></div>`;
+    <small>Saved on this device. JSON backups include your food diary, goals and recipes. Packaged products: ${credit}. Everyday foods: ${afcdCredit}. Check values against the label.</small></div>`;
     $('#foodDay').onchange=ev=>{if(dayOK(ev.target.value)){day=ev.target.value;renderFood()}};
   }
   function stop(){
@@ -171,7 +171,7 @@ const Nutrition=(()=>{
     const seen=new Set(),foods=[];
     for(const d of Object.keys(book().days).sort().reverse()){
       for(const food of entries(d).slice().reverse()){
-        const key=food.code||food.name.toLowerCase();
+        const key=foodKey(food);
         if(!seen.has(key)){seen.add(key);foods.push(food)}
       }
     }
@@ -220,23 +220,135 @@ const Nutrition=(()=>{
   const r=(book().recipes||[])[i];if(!r)return;
   editFood({name:r.name,code:'',source:'recipe',unit:'serving',qty:1,byServe:true,portion:null,values:recipeValues(r),meal},-1,'Saved recipe · nutrition per portion. Choose how many portions you ate.');
 }
+  const foodKey=f=>f.code?'barcode:'+f.code:(f.name||'').toLowerCase()+'|'+f.unit;
+  const norm=s=>String(s||'').normalize('NFKD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/yogurt/g,'yoghurt').replace(/[^\p{L}\p{N}]+/gu,' ').trim();
+  const afcdCredit='<a href="https://www.foodstandards.gov.au/science-data/food-nutrient-databases/afcd" target="_blank" rel="noopener noreferrer">FSANZ Australian Food Composition Database, Release 3</a> · <a href="./afcd-README.md" target="_blank" rel="noopener noreferrer">data licence and limitations</a>';
+  const afcdNotice='Australian reference averages may vary between batches, brands and preparation methods. Australian data may not be appropriate for use in other countries.';
+  function refFood(row){
+    const [id,name,u,kcal,protein,carbs,fat,fibre,sugar,sodium]=row;
+    return {name,code:'',source:'afcd',foodId:id,unit:u,qty:100,byServe:false,portion:null,values:{kcal,protein,carbs,fat,fibre,sugar,sodium}};
+  }
+  // The official AFCD reference averages are bundled with the app and searchable offline.
+  const referenceFoods=typeof AFCD_FOODS==='undefined'?[]:AFCD_FOODS.map(row=>({food:refFood(row),search:norm(row[1])}));
+  const searchCache=new Map(),searchTimes=[];
+  const searchLimit=8,searchTTL=5*60*1000;
+  function matchScore(query,name){
+    if(!query)return 0;
+    const words=name.split(' '),terms=query.split(' ');
+    if(!terms.every(term=>words.some(word=>word.startsWith(term))))return -1;
+    return (name===query?100:name.startsWith(query)?50:name.includes(query)?30:15)+terms.filter(term=>words.includes(term)).length*3-name.length/100;
+  }
+  function findMatches(list,query){
+    return list.map(x=>({...x,score:matchScore(query,x.search)})).filter(x=>x.score>=0).sort((a,b)=>b.score-a.score).map(x=>x.food);
+  }
+  function searchRow(f,i,kind){
+    const v=f.values||{},basis=labels[f.unit]||'1 serving';
+    return `<button type="button" class="foodRow foodResult" data-result-kind="${kind}" data-result-index="${i}">
+      <span class="grow"><b class="foodResultName">${esc(f.name)}</b><small>${v.kcal==null?'Energy not listed':val(v.kcal)+' kcal / '+basis} · P ${val(v.protein)} · C ${val(v.carbs)} · F ${val(v.fat)} g${kind==='saved'?' · Last: '+esc(amount(f)):''}</small></span><span class="foodResultAdd" aria-hidden="true">+</span></button>`;
+  }
   function addFood(){
     const list=recent().filter(f=>!ingredientMode||f.source!=='recipe');
-    if(ingredientMode){const seen=new Set(list.map(f=>f.code||f.name.toLowerCase()));for(const f of (book().recipes||[]).flatMap(r=>r.ingredients)){const key=f.code||f.name.toLowerCase();if(!seen.has(key)){seen.add(key);list.push(f);}}}
-    show(ingredientMode?'Add ingredient':'Add food',`${ingredientMode?'':action('recipes','Saved recipes','finish')}<div class="grid2">${action('scan','Scan barcode','primary')}${action('manual','Enter label')}</div>
-      <label class="label" for="typedCode">Product barcode</label><div class="row"><input id="typedCode" class="grow" inputmode="numeric" aria-label="Barcode number" placeholder="Type barcode digits">${action('lookup','Find')}</div>
-      <small>New barcodes are looked up on Open Food Facts.</small>
-      ${list.length?`<h3>My foods</h3><input id="foodSearch" type="search" placeholder="Search saved foods" aria-label="Search saved foods"><div id="recentFoods"></div>`:'<p class="muted">Foods you log will appear here for quick entry next time.</p>'}`);
-    wireCode();
-    if(list.length){
-      const fill=()=>{
-        const query=$('#foodSearch').value.toLowerCase().trim();
-        $('#recentFoods').innerHTML=list.map((f,i)=>[f,i]).filter(([f])=>(f.name+' '+f.code).toLowerCase().includes(query)).slice(0,24)
-          .map(([f,i])=>`<button class="foodRow" data-reuse="${i}"><span class="grow">${esc(f.name)}<small>${amount(f)}</small></span><b>${val(f.values.kcal*scale(f))} kcal ›</b></button>`).join('')||'<p>Nothing saved under that name. Scan a barcode or enter the label.</p>';
-      };
-      $('#foodSearch').oninput=fill;fill();
-      $('#recentFoods').onclick=ev=>{const b=ev.target.closest('[data-reuse]');if(b)editFood({...list[+b.dataset.reuse],meal})};
+    const seen=new Set(list.map(foodKey));
+    for(const f of (book().recipes||[]).flatMap(r=>r.ingredients)){
+      const key=foodKey(f);if(!seen.has(key)){seen.add(key);list.push(f)}
     }
+    const saved=list.map(food=>({food,search:norm(food.name+' '+(food.code||''))}));
+    show(ingredientMode?'Add ingredient':'Add food',`
+      <form id="foodSearchForm" class="foodSearchForm">
+        <label class="label" for="foodSearch">Search foods</label>
+        <div class="row foodSearchBox"><input id="foodSearch" class="grow" type="search" inputmode="search" enterkeyhint="search" autocomplete="off" maxlength="100" placeholder="e.g. chicken breast, Musashi" aria-label="Search foods"><button type="submit" class="primary" id="searchOnline">Search</button></div>
+        <div class="row between searchScope"><small>Search saved &amp; everyday foods as you type.</small><select id="foodRegion" aria-label="Packaged product search region"><option value="au">Australia</option><option value="world">Worldwide</option></select></div>
+      </form>
+      <div class="foodSearchActions">${action('scan',scanIcon+' Barcode')}${action('manual','Enter label')}${ingredientMode?'':action('recipes','Saved recipes')}</div>
+      <details class="typedBarcode"><summary>Enter barcode digits</summary><div class="row"><input id="typedCode" class="grow" inputmode="numeric" aria-label="Barcode number" placeholder="Type barcode digits">${action('lookup','Find')}</div></details>
+      <div id="foodSearchResults"></div>
+      <small>Everyday food values: ${afcdCredit}. ${afcdNotice} Packaged food searches send your search terms to ${credit}. Your diary and recipe data stay on this device. Verify product labels.</small>`);
+    wireCode();
+    const input=$('#foodSearch'),region=$('#foodRegion'),results=$('#foodSearchResults'),form=$('#foodSearchForm'),button=$('#searchOnline'),token=run;
+    const quick=['Chicken breast','Rice','Egg','Banana','Oats','Milk','Beef steak'];
+    let query='',localLimit=16,savedLimit=8,local=[],my=[],remote=[],remoteStatus='',remotePage=0,hasMore=false,loading=false,serial=0,searched=false;
+    const current=()=>run===token&&sheet.contains(input);
+    function renderResults(){
+      if(!current())return;
+      const section=(heading,items,kind,limit,more)=>items.length?`<section class="foodResultSection"><div class="row between"><h3>${heading}</h3><small>${items.length} matches</small></div>${items.slice(0,limit).map((f,i)=>searchRow(f,i,kind)).join('')}${items.length>limit?`<button type="button" class="finish" data-search-more="${more}">Show more</button>`:''}</section>`:'';
+      results.innerHTML=`
+        ${!query?`<div class="foodQuick"><small>Common foods</small><div>${quick.map(t=>`<button type="button" data-quick="${esc(t)}">${esc(t)}</button>`).join('')}</div></div>`:''}
+        ${section('My foods',my,'saved',savedLimit,'saved')}
+        ${query?`<section class="foodResultSection"><div class="row between"><h3>Packaged products</h3>${remote.length?`<small>${remote.length} results</small>`:''}</div>
+          <p class="foodSearchStatus" role="status">${esc(remoteStatus||'Tap Search for matching branded products online.')}</p>
+          ${remote.map((f,i)=>searchRow(f,i,'remote')).join('')}
+          ${hasMore&&!loading?`<button type="button" class="finish" data-search-more="online">More packaged products</button>`:''}
+          ${remoteStatus&&!loading&&!remote.length&&searched?`<div class="row">${action('manual','Enter label','small')}${action('scan','Scan barcode','small')}</div>`:''}
+        </section>`:''}
+        ${query?section('Everyday foods',local,'reference',localLimit,'reference'):''}
+        ${query&&!local.length&&!my.length&&!remote.length?`<p class="muted">No saved or everyday foods match. Try fewer words or search for packaged products.</p>`:''}
+        ${!query&&!my.length?'<p class="muted">Foods from your diary and recipes will appear here for quick reuse.</p>':''}`;
+      button.disabled=loading||query.length<2;
+      button.textContent=loading?'Searching…':'Search';
+    }
+    function resetSearch(){
+      serial++;
+      request?.abort();request=null;
+      query=norm(input.value);remote=[];remoteStatus='';remotePage=0;hasMore=false;loading=false;searched=false;localLimit=16;savedLimit=8;
+      my=query?findMatches(saved,query):list;
+      local=query?findMatches(referenceFoods,query):[];
+      renderResults();
+    }
+    async function online(page=1){
+      if(!current()||query.length<2||loading)return;
+      // The search query is deliberately submitted only by tapping Search/More (not on typing).
+      const text=query,scope=region.value,cacheKey=scope+'|'+text+'|'+page,id=++serial;
+      searched=true;
+      const now=Date.now();while(searchTimes.length&&now-searchTimes[0]>=60000)searchTimes.shift();
+      const cached=searchCache.get(cacheKey);
+      if(cached&&now-cached.time<searchTTL){apply(cached.data);return}
+      if(searchTimes.length>=searchLimit){remoteStatus='Too many online searches. Wait a minute and try again; saved and everyday foods still work.';renderResults();return}
+      if(navigator.onLine===false){remoteStatus='No internet connection. Saved and everyday foods are still available.';renderResults();return}
+      loading=true;remoteStatus='Searching Open Food Facts…';if(page===1)remote=[];renderResults();
+      const controller=request=new AbortController();searchTimes.push(now);
+      const timeout=setTimeout(()=>controller.abort(),18000);
+      function apply(data){
+        if(!current()||id!==serial)return;
+        const found=Array.isArray(data.hits)?data.hits:[],unique=new Map();
+        if(page>1)for(const f of remote)unique.set(foodKey(f),f);
+        for(const p of found){
+          if(!p||typeof p!=='object')continue;
+          const code=String(p.code||'');
+          if(!/^\d{8,14}$/.test(code))continue;
+          const f=product(p,code);
+          if(f.name)unique.set(foodKey(f),f);
+        }
+        remote=[...unique.values()];remotePage=page;hasMore=found.length>0&&Number(data.page_count)>page;
+        if(!Number.isFinite(Number(data.page_count)))hasMore=found.length>=24;
+        loading=false;remoteStatus=remote.length?'Nutrition shown per label basis. Select a product and verify the packet.':scope==='au'?'No Australian packaged products found. Try Worldwide or a shorter search.':'No packaged products found. Try a shorter search or scan the barcode.';
+        renderResults();
+      }
+      try{
+        const params=new URLSearchParams({q:(scope==='au'?'countries:"en:australia" ':'')+text,page_size:'24',page:String(page),boost_phrase:'true',fields:fieldsQuery+',countries'});
+        const response=await fetch('https://search.openfoodfacts.org/search?'+params,{credentials:'omit',referrerPolicy:'no-referrer',headers:{'X-User-Agent':'ForgeTraining/1.12 (https://github.com/qharr1/forge-training)'},signal:controller.signal});
+        if(!response.ok)throw new Error('HTTP '+response.status);
+        const data=await response.json();
+        if(!Array.isArray(data.hits))throw Error('Invalid search response');
+        searchCache.set(cacheKey,{time:Date.now(),data});if(searchCache.size>40)searchCache.delete(searchCache.keys().next().value);
+        apply(data);
+      }catch{
+        if(current()&&id===serial){loading=false;remoteStatus='Could not reach the packaged-food database. Try again, search everyday foods, scan a barcode or enter the label.';renderResults()}
+      }finally{clearTimeout(timeout);if(request===controller)request=null}
+    }
+    input.oninput=resetSearch;region.onchange=resetSearch;
+    form.onsubmit=ev=>{ev.preventDefault();input.blur();online(1)};
+    results.onclick=ev=>{
+      const quickButton=ev.target.closest('[data-quick]');
+      if(quickButton){input.value=quickButton.dataset.quick;resetSearch();return}
+      const more=ev.target.closest('[data-search-more]');
+      if(more){const m=more.dataset.searchMore;if(m==='online')online(remotePage+1);else{if(m==='saved')savedLimit+=16;else localLimit+=24;renderResults()}return}
+      const b=ev.target.closest('[data-result-kind]');if(!b)return;
+      const kind=b.dataset.resultKind,f=({saved:my,reference:local,remote})[kind]?.[+b.dataset.resultIndex];
+      if(!f)return;
+      const note=kind==='reference'?'Australian reference average. Match preparation (raw/cooked) and measure by '+labels[f.unit]+'. Adjust your quantity.':kind==='remote'?'Open Food Facts. Check the label and serving size. Fill missing nutrition if needed.':'From your saved foods. Adjust the quantity for this entry.';
+      editFood({...f,meal:meal||mealNow()},-1,note);
+    };
+    resetSearch();
   }
   function editFood(f={},idx=-1,note=''){
     const v=f.values||{},basis=f.unit||'serving';
@@ -244,9 +356,9 @@ const Nutrition=(()=>{
       ${note?`<p class="muted">${esc(note)}</p>`:''}
       <form id="foodForm">
       <label class="label">Food name<input id="foodName" required maxlength="180" placeholder="e.g. Chicken and rice" value="${esc(f.name)}"></label>
-      <div class="grid2"><label class="label">Meal<select id="foodMeal">${options(meals,f.meal||meal)}</select></label>
+      <div class="grid2"><label class="label" ${ingredientMode?'hidden':''}>Meal<select id="foodMeal">${options(meals,f.meal||meal)}</select></label>
       <label class="label">Label values per<select id="basis">${Object.entries(labels).map(([k,t])=>`<option value="${k}" ${basis===k?'selected':''}>${t}</option>`).join('')}</select></label></div>
-      <div class="grid2">${input('qty','Amount eaten',f.qty??(basis==='serving'?1:100),'min="0.001" required')}
+      <div class="grid2">${input('qty',ingredientMode?'Batch amount':'Amount eaten',f.qty??(basis==='serving'?1:100),'min="0.001" required')}
       <label class="label">Measured in<select id="portionMode"></select></label></div>
       <div id="serveSize">${input('portion','Serving size',f.portion,'min="0.001"')}</div>
       <div class="foodPreview" aria-live="polite" id="portionTotal"></div>
@@ -254,7 +366,7 @@ const Nutrition=(()=>{
       <div class="grid2">${input('nut-kcal','Energy',v.kcal,'required')}<label class="label">Energy unit<select id="energyUnit"><option>kcal</option><option>kJ</option></select></label></div>
       <div class="grid2">${keys.slice(1).map(k=>input('nut-'+k,fields[k]+' ('+unit(k)+')',v[k])).join('')}</div>
       <small>Use the same column on the pack for every value. Leave unknown nutrients blank.</small></details>
-      ${f.code?`<small>Barcode ${esc(f.code)} · ${f.source==='off'?credit:'Label entry'}</small>`:''}
+      ${f.code?`<small>Barcode ${esc(f.code)} · ${f.source==='off'?credit:'Label entry'}</small>`:f.source==='afcd'?`<small>Reference: ${afcdCredit}. ${afcdNotice}</small>`:''}
       <button class="primary finish" id="logFood">${ingredientMode?'Save ingredient':idx>=0?'Save changes':'Add to diary'}</button>
       ${idx>=0?action('delete','Remove entry','danger finish',idx):''}</form>`);
     const form=$('#foodForm'),unitField=$('#basis'),qty=$('#qty'),mode=$('#portionMode'),size=$('#portion');
@@ -266,12 +378,12 @@ const Nutrition=(()=>{
       size.parentElement.firstChild.textContent='One serving ('+u+')';
     };
     configure(f.byServe);
-    if(f.source==='recipe'&&!ingredientMode)unitField.disabled=true;
+    if(f.source==='recipe'&&!ingredientMode||f.source==='afcd')unitField.disabled=true;
     function read(){
       const values={};
       for(const k of keys)values[k]=num($('#nut-'+k).value);
       if(values.kcal!=null&&$('#energyUnit').value==='kJ')values.kcal=round(values.kcal/4.184);
-      return {name:$('#foodName').value.trim(),code:f.code||'',source:f.source==='off'?'off':f.source==='recipe'?'recipe':'label',unit:unitField.value,
+      return {name:$('#foodName').value.trim(),code:f.code||'',source:['off','recipe','afcd'].includes(f.source)?f.source:'label',...(f.source==='afcd'&&f.foodId?{foodId:f.foodId}:{}),unit:unitField.value,
         meal:$('#foodMeal').value,qty:num(qty.value),portion:num(size.value),byServe:mode.value==='serving',values};
     }
     function preview(){
@@ -317,15 +429,18 @@ const Nutrition=(()=>{
     const per=energy('100g')==null&&energy('serving')!=null?'serving':'100g';
     const read=k=>num(n[k+'_'+per]);
     const servingText=String(p.serving_size||'').replace(',','.');
-    const match=servingText.match(/([\d.]+)\s*(ml|g)\b/i);
-    const isLiquid=[p.serving_quantity_unit,p.product_quantity_unit,match?.[2]].some(u=>/^(ml|l)$/i.test(u||''));
+    const match=servingText.match(/([\d.]+)\s*(ml|kg|g|l)\b/i);
+    const servingUnit=String(match?.[2]||p.serving_quantity_unit||'').toLowerCase();
+    const isLiquid=[servingUnit,p.product_quantity_unit].some(u=>/^(ml|l)$/i.test(u||''));
     const u=per==='serving'?'serving':isLiquid?'mL':'g';
-    const portion=num(match?.[1])||num(p.serving_quantity);
+    const amount=num(match?.[1])??num(p.serving_quantity);
+    const compatible=u==='mL'?/^(ml|l)$/.test(servingUnit):/^(g|kg)$/.test(servingUnit);
+    const portion=compatible&&amount!=null?amount*(/^(kg|l)$/.test(servingUnit)?1000:1):null;
     const useSize=u!=='serving'&&positive(portion);
     const raw={kcal:energy(per),protein:read('proteins'),carbs:read('carbohydrates'),fat:read('fat'),sugar:read('sugars'),fibre:read('fiber'),sodium:read('sodium')==null?null:read('sodium')*1000};
     const values=Object.fromEntries(Object.entries(raw).map(([k,v])=>[k,v!=null&&v<=100000?round(v):null]));
     const name=String(p.product_name_en||p.product_name||'').trim();
-    const brand=String(p.brands||'').split(',')[0].trim();
+    const brand=String(Array.isArray(p.brands)?p.brands[0]||'':p.brands||'').split(',')[0].replace(/^[a-z]{2,3}:/i,'').trim();
     return {code,name:([brand&&!name.toLowerCase().includes(brand.toLowerCase())?brand:'',name].filter(Boolean).join(' · ')).slice(0,180),
       unit:u,qty:useSize||u==='serving'?1:100,byServe:useSize||u==='serving',portion:useSize?portion:null,values,source:'off'};
   }
@@ -336,7 +451,7 @@ const Nutrition=(()=>{
   async function lookup(raw){
     const code=String(raw).replace(/[\s-]/g,'');
     if(!/^(?:\d{8}|\d{12,14})$/.test(code)){$('#foodError').textContent='Enter the 8, 12, 13 or 14 digits printed under the barcode.';return}
-    const cached=recent().find(f=>f.code===code);
+    const cached=[...recent(),...(book().recipes||[]).flatMap(r=>r.ingredients)].find(f=>f.code===code);
     if(cached){editFood({...cached,meal},-1,'From your diary. Check the serving amount and label.');return}
     show('Finding product',`<p>Looking up ${code} on Open Food Facts…</p>${action('manual','Enter label instead','finish',code)}`);
     const id=run;
@@ -344,7 +459,7 @@ const Nutrition=(()=>{
     const timeout=setTimeout(()=>controller.abort(),15000);
     try{
       const response=await fetch('https://world.openfoodfacts.org/api/v2/product/'+code+'.json?fields='+fieldsQuery,
-        {credentials:'omit',referrerPolicy:'no-referrer',headers:{'X-User-Agent':'ForgeTraining/1.8 (https://github.com/qharr1/forge-training)'},signal:controller.signal});
+        {credentials:'omit',referrerPolicy:'no-referrer',headers:{'X-User-Agent':'ForgeTraining/1.12 (https://github.com/qharr1/forge-training)'},signal:controller.signal});
       if(!response.ok&&response.status!==404)throw Error();
       const info=response.status===404?{}:await response.json();
       if(id!==run)return;
