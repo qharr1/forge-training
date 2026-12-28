@@ -1,0 +1,47 @@
+.nav button{width:20%;min-width:0;padding:5px 1px}
+@media(max-width:365px){.nav button{font-size:11px}}
+#foodPage h1{margin:0}
+#foodPage small,#foodSheet small{display:block;line-height:1.45}
+#foodPage .row,#foodSheet .row{min-width:0}
+.foodDate,.foodActions,.foodMacros,.foodTriple{display:grid;gap:8px;align-items:center}
+.foodDate{grid-template-columns:46px minmax(0,1fr) 46px;margin:10px 0}
+.foodDate button{padding:0;font-size:24px}
+.foodActions{grid-template-columns:minmax(0,1.45fr) minmax(0,1fr);position:sticky;top:env(safe-area-inset-top,0px);background:var(--bg);z-index:3;padding:6px 0}
+.foodActions button{display:flex;align-items:center;justify-content:center;gap:7px;min-height:50px;padding:8px 3px}
+.foodSummary{--ring:var(--accent);background:linear-gradient(140deg,#203538,var(--panel) 60%);padding-top:9px;padding-bottom:5px}
+.foodSummary.foodOver{--ring:var(--warn);background:linear-gradient(140deg,#3b3127,var(--panel) 65%)}
+.foodSummary .eyebrow,.energy h2{color:var(--ring)}
+.energy{display:flex;align-items:center;gap:18px;margin:10px 0 18px}
+.energy h2{margin:0 0 4px;font-size:20px}
+.foodRing{display:grid;place-items:center;flex:none;background:conic-gradient(var(--ring) var(--fill),#394959 0);width:clamp(96px,29vw,135px);aspect-ratio:1;border-radius:50%;padding:9px}
+.foodRing>div{display:flex;flex-direction:column;justify-content:center;align-items:center;background:#15212c;border-radius:50%;width:100%;height:100%}
+.foodRing strong{font-size:clamp(19px,5vw,24px);letter-spacing:-.7px}
+.foodMacros,.foodTriple{grid-template-columns:repeat(3,minmax(0,1fr));align-items:start}
+.foodMacro{font-size:13px;color:var(--muted)}
+.foodMacro b{color:var(--text);font-size:17px}
+.foodMacro .progress{margin:6px 0}.foodMacro:nth-child(2) i{background:#76d5ff}.foodMacro:nth-child(3) i{background:#ffc782}
+.foodSummary details{margin-top:12px;border-top:1px solid var(--line)}
+.foodSummary details .row{margin:6px 0 12px}
+.mealHead{border-top:1px solid var(--line);padding:5px 0}.mealHead b{flex:1}.mealHead button{font-size:21px;padding:0;width:44px;color:var(--accent)}
+.foodRow{display:flex;align-items:center;gap:8px;width:100%;background:none;text-align:left;border:none;padding:11px 0 14px}
+.foodRow b{font-size:13px;color:var(--accent);white-space:nowrap}.foodRow .grow{overflow-wrap:anywhere}.foodRow small{font-weight:400;margin-top:3px}
+.foodBars{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:5px;margin:15px 0}
+.foodBars button{padding:10px 2px 6px;font-size:12px}.foodBars button.selected{border-color:var(--accent)}
+.foodBars span{display:block;position:relative;height:65px;margin-bottom:5px}
+.foodBars i{position:absolute;bottom:0;left:20%;right:20%;border-radius:4px 4px 0 0}
+.foodBars b{position:absolute;left:5%;right:5%;border-top:1px dashed #d4e2ee}
+#foodSheet{max-height:88dvh;scroll-padding-block:75px 24px}
+#foodSheet .label{margin:12px 0 0;font-size:14px}
+#foodSheet .label :is(select,input),#foodSheet summary+div{margin-top:5px}
+#foodSheet .eyebrow{margin:12px 0}#foodSheet h3{margin:18px 0 8px}
+#foodSheet summary{color:var(--text)}#foodSheet #foodError:empty{display:none}
+#foodSheet details{margin:9px 0}#foodSheet details small{margin:10px 0}
+#foodSheet .finish{min-height:48px}
+.foodPreview{padding:13px;margin-top:15px;border-radius:12px;background:#101b26;line-height:1.45}
+.foodPreview>b{color:var(--accent)}.foodPreview .foodTriple{font-size:13px;margin:8px 0}
+.camera{position:relative;overflow:hidden;border-radius:12px;background:#101720}
+.camera video{display:block;width:100%;height:clamp(120px,30dvh,300px);object-fit:cover}
+.camera:after{content:"";position:absolute;top:50%;left:6%;right:6%;height:2px;background:var(--accent);box-shadow:0 0 12px #a9e66ea0}
+@media(max-width:370px){.foodActions button{font-size:13px}.energy{gap:12px}.energy h2{font-size:17px}#foodPage .foodMacro small{font-size:12px}.foodMacro b{font-size:15px}.foodRing strong{font-size:17px}}
+.foodInsight{font-size:14px;color:#ffda9e;border-left:3px solid var(--warn);background:#211e1b;margin:12px 0;padding:9px 12px;border-radius:7px}
+#foodSheet .row+small{margin-top:6px}
