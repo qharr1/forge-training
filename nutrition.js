@@ -126,7 +126,10 @@ const Nutrition=(()=>{
     ${meals.map(m=>{
       const group=items.filter(f=>f.meal===m);
       return `<div class="mealHead row between"><b>${m}</b><small>${group.length?val(totals(group).sums.kcal)+' kcal':''}</small><button aria-label="Add to ${m}" data-food="add" data-value="${m}">+</button></div>
-        ${group.map(f=>`<button class="foodRow" data-food="edit" data-value="${items.indexOf(f)}"><span class="grow">${esc(f.name)}<small>${amount(f)} · ${f.values.protein==null?'Protein unknown':val(scale(f)*f.values.protein)+' g protein'}${f.source==='sushi-train'?' · Estimated macros':''}</small></span><b>${val(f.values.kcal*scale(f))} kcal ›</b></button>`).join('')}`;
+        ${group.map(f=>{const i=items.indexOf(f),v=totals([f]).sums;return `<div class="diaryFoodLine">
+          <button class="foodRow" data-food="edit" data-value="${i}" aria-label="Edit food details for ${esc(f.name)}"><span class="grow">${esc(f.name)}<small>${amount(f)}${f.userCorrected?' · Edited nutrition':f.source==='sushi-train'?' · Estimated macros':''}</small><small>P ${val(v.protein)} · C ${val(v.carbs)} · F ${val(v.fat)} g</small></span></button>
+          <div class="diaryFoodActions"><b>${val(v.kcal)} kcal</b><button type="button" class="macroEdit" data-food="editMacros" data-value="${i}" aria-label="Edit macros for ${esc(f.name)}">Edit macros</button></div>
+        </div>`}).join('')}`;
     }).join('')}</section>
     ${weekPanel()}
     <small>Saved on this device. JSON backups include your food diary, goals and recipes. Packaged products: ${credit}. Everyday foods: ${afcdCredit}. Check values against the label.</small></div>`;
@@ -259,7 +262,7 @@ const Nutrition=(()=>{
     const v=Object.fromEntries(keys.map(k=>[k,f.values?.[k]==null?null:f.values[k]*mult]));
     const basis=restaurant?amount(f):labels[f.unit]||'1 serving';
     return `<button type="button" class="foodRow foodResult" data-result-kind="${kind}" data-result-index="${i}">
-      <span class="grow"><b class="foodResultName">${esc(f.name)}</b><small>${v.kcal==null?'Energy not listed':val(v.kcal)+' kcal / '+basis} · P ${val(v.protein)} · C ${val(v.carbs)} · F ${val(v.fat)} g${restaurant?' · '+(kind==='saved'?'Previously logged / estimated macros':f.menuEnergy?'Listed energy / estimated macros':'All estimated'):kind==='saved'?' · Last: '+esc(amount(f)):''}</small></span><span class="foodResultAdd" aria-hidden="true">+</span></button>`;
+      <span class="grow"><b class="foodResultName">${esc(f.name)}</b><small>${v.kcal==null?'Energy not listed':val(v.kcal)+' kcal / '+basis} · P ${val(v.protein)} · C ${val(v.carbs)} · F ${val(v.fat)} g${f.userCorrected?' · Edited nutrition':restaurant?' · '+(kind==='saved'?'Previously logged / estimated macros':f.menuEnergy?'Listed energy / estimated macros':'All estimated'):kind==='saved'?' · Last: '+esc(amount(f)):''}</small></span><span class="foodResultAdd" aria-hidden="true">+</span></button>`;
   }
   function addFood(){
     const list=recent().filter(f=>!ingredientMode||f.source!=='recipe');
@@ -358,7 +361,7 @@ const Nutrition=(()=>{
       }
       try{
         const params=new URLSearchParams({q:(scope==='au'?'countries:"en:australia" ':'')+text,page_size:'24',page:String(page),boost_phrase:'true',fields:fieldsQuery+',countries'});
-        const response=await fetch('https://search.openfoodfacts.org/search?'+params,{credentials:'omit',referrerPolicy:'no-referrer',headers:{'X-User-Agent':'ForgeTraining/1.14.1 (https://github.com/qharr1/forge-training)'},signal:controller.signal});
+        const response=await fetch('https://search.openfoodfacts.org/search?'+params,{credentials:'omit',referrerPolicy:'no-referrer',headers:{'X-User-Agent':'ForgeTraining/1.15 (https://github.com/qharr1/forge-training)'},signal:controller.signal});
         if(!response.ok)throw new Error('HTTP '+response.status);
         const data=await response.json();
         if(!Array.isArray(data.hits))throw Error('Invalid search response');
@@ -538,11 +541,64 @@ const Nutrition=(()=>{
     }
     draw();
   }
+  // Edit the actual consumed totals, not per-100g or per-serving label values.
+  // Only this historical record is replaced; original units and quantities are retained.
+  function editLoggedMacros(idx){
+    const editDay=day,f=entries(editDay)[idx];
+    if(!f)return;
+    const multiplier=scale(f);
+    if(!Number.isFinite(multiplier)||multiplier<=0)return;
+    const initial=Object.fromEntries(keys.map(k=>[k,f.values[k]==null?'':String(Math.round(f.values[k]*multiplier*100)/100)]));
+    show('Edit macros',`
+      <div class="macroEditHeader"><b>${esc(f.name)}</b><small>${esc(f.meal)} · ${esc(amount(f))} · total logged amount</small></div>
+      <p class="muted">Enter the nutrition for everything you ate in this entry, not per 100 g. The amount and meal stay unchanged.</p>
+      <form id="macroEditForm">
+        <div class="grid2 macroEditFields">${main.map(k=>input('logged-'+k,fields[k]+' ('+unit(k)+')',initial[k],k==='kcal'?'required':'')).join('')}</div>
+        <details><summary>Fibre, sugars &amp; sodium</summary><div class="grid2">${keys.slice(4).map(k=>input('logged-'+k,fields[k]+' ('+unit(k)+')',initial[k])).join('')}</div></details>
+        <small>Leave unknown nutrients blank; use zero only if the value is actually zero.</small>
+        <div class="foodPreview" id="macroDayPreview" aria-live="polite"></div>
+        <button type="submit" class="primary finish" id="saveMacros">Save macros</button>
+        ${action('edit','Edit food details or quantity','finish',idx)}
+      </form>`);
+    const form=$('#macroEditForm');
+    const read=()=>{
+      const values={...f.values};let changed=false;
+      for(const k of keys){
+        const field=$('#logged-'+k);
+        if(field.value===initial[k])continue; // preserve full original precision and unknowns
+        const n=num(field.value);
+        values[k]=n==null?null:n/multiplier;
+        changed=true;
+      }
+      return {...f,values,...(changed?{userCorrected:true}:{})};
+    };
+    const preview=()=>{
+      const item=read(),box=$('#macroDayPreview');
+      if(item.values.kcal==null||!nutrients(item.values)||!form.checkValidity()){
+        box.textContent='Enter valid nutrition values to preview the updated totals.';return;
+      }
+      const list=entries(editDay).map((entry,i)=>i===idx?item:entry);
+      const {sums,missing}=totals(list);
+      box.innerHTML=`<b>Updated daily total · ${val(sums.kcal)} kcal</b><div class="foodTriple">${main.slice(1).map(k=>`<span>${fields[k]}<br><b>${val(sums[k])} g</b></span>`).join('')}</div>${main.some(k=>missing[k])?'<small>Totals include known values only.</small>':''}`;
+    };
+    form.oninput=preview;preview();
+    form.onsubmit=ev=>{
+      ev.preventDefault();
+      const list=entries(editDay).slice();
+      if(day!==editDay||list[idx]!==f){$('#foodError').textContent='This entry changed. Close and reopen it.';return}
+      const item=read();
+      if(item.values.kcal==null||!nutrients(item.values)){$('#foodError').textContent='Check nutrition values and quantity; entered totals are outside the supported range.';return}
+      list[idx]=item;
+      try{commit({...book(),days:{...book().days,[editDay]:list}},'Nutrition updated');}
+      catch(err){$('#foodError').textContent=err.message}
+    };
+  }
   function editFood(f={},idx=-1,note=''){
     const v=f.values||{},basis=f.unit||'serving';
     const restaurant=f.source==='sushi-train',piece=restaurant&&f.restaurantPiece;
     show(ingredientMode?(ingredientIndex>=0?'Edit ingredient':'Add ingredient'):idx>=0?'Edit food':'Log food',`
       ${note?`<p class="muted">${esc(note)}</p>`:''}
+      ${idx>=0?action('editMacros','Edit calories &amp; macros for this entry','primary finish',idx):''}
       <form id="foodForm">
       <label class="label">Food name<input id="foodName" required maxlength="180" placeholder="e.g. Chicken and rice" value="${esc(f.name)}"></label>
       <div class="grid2"><label class="label" ${ingredientMode?'hidden':''}>Meal<select id="foodMeal">${options(meals,f.meal||meal)}</select></label>
@@ -555,6 +611,7 @@ const Nutrition=(()=>{
       <div class="grid2">${input('nut-kcal','Energy',v.kcal,'required')}<label class="label">Energy unit<select id="energyUnit"><option>kcal</option><option>kJ</option></select></label></div>
       <div class="grid2">${keys.slice(1).map(k=>input('nut-'+k,fields[k]+' ('+unit(k)+')',v[k])).join('')}</div>
       <small>${restaurant?'Review or adjust these estimates if you have more accurate nutrition information.':'Use the same column on the pack for every value.'} Leave unknown nutrients blank.</small></details>
+      ${f.userCorrected?'<small>Nutrition was manually corrected in your diary. Check the actual label before logging again.</small>':''}
       ${f.code?`<small>Barcode ${esc(f.code)} · ${f.source==='off'?credit:'Label entry'}</small>`:f.source==='afcd'?`<small>Reference: ${afcdCredit}. ${afcdNotice}</small>`:f.source==='photo'?'<small>Reviewed photo estimate. Values remain approximate.</small>':restaurant?`<small>${restaurantCredit}. ${esc(restaurantNote(f))} ${f.menuEnergy&&f.menuKj?`Original listing: ${val(f.menuKj)} kJ per ${f.restaurantPiece?val(f.menuReferenceCount)+' pieces':'dish'}. `:''}Serving sizes and recipes vary; saved edits may differ from the original estimates.</small>`:''}
       <button class="primary finish" id="logFood">${ingredientMode?'Save ingredient':idx>=0?'Save changes':'Add to diary'}</button>
       ${idx>=0?action('delete','Remove entry','danger finish',idx):''}</form>`);
@@ -572,7 +629,7 @@ const Nutrition=(()=>{
       const values={};
       for(const k of keys)values[k]=num($('#nut-'+k).value);
       if(values.kcal!=null&&$('#energyUnit').value==='kJ')values.kcal=round(values.kcal/4.184);
-      return {name:$('#foodName').value.trim(),code:f.code||'',source:['off','recipe','afcd','photo','sushi-train'].includes(f.source)?f.source:'label',...(restaurant?{restaurantPiece:!!f.restaurantPiece,estimatedMini:!!f.estimatedMini,restaurantCategory:f.restaurantCategory,menuEnergy:!!f.menuEnergy,menuKj:f.menuKj,menuReferenceCount:f.menuReferenceCount}:{}),...(f.source==='afcd'&&f.foodId?{foodId:f.foodId}:{}),unit:unitField.value,
+      return {name:$('#foodName').value.trim(),code:f.code||'',source:['off','recipe','afcd','photo','sushi-train'].includes(f.source)?f.source:'label',...(f.userCorrected?{userCorrected:true}:{}),...(restaurant?{restaurantPiece:!!f.restaurantPiece,estimatedMini:!!f.estimatedMini,restaurantCategory:f.restaurantCategory,menuEnergy:!!f.menuEnergy,menuKj:f.menuKj,menuReferenceCount:f.menuReferenceCount}:{}),...(f.source==='afcd'&&f.foodId?{foodId:f.foodId}:{}),unit:unitField.value,
         meal:$('#foodMeal').value,qty:num(qty.value),portion:num(size.value),byServe:mode.value==='serving',values};
     }
     function preview(){
@@ -648,7 +705,7 @@ const Nutrition=(()=>{
     const timeout=setTimeout(()=>controller.abort(),15000);
     try{
       const response=await fetch('https://world.openfoodfacts.org/api/v2/product/'+code+'.json?fields='+fieldsQuery,
-        {credentials:'omit',referrerPolicy:'no-referrer',headers:{'X-User-Agent':'ForgeTraining/1.14.1 (https://github.com/qharr1/forge-training)'},signal:controller.signal});
+        {credentials:'omit',referrerPolicy:'no-referrer',headers:{'X-User-Agent':'ForgeTraining/1.15 (https://github.com/qharr1/forge-training)'},signal:controller.signal});
       if(!response.ok&&response.status!==404)throw Error();
       const info=response.status===404?{}:await response.json();
       if(id!==run)return;
@@ -726,7 +783,8 @@ const Nutrition=(()=>{
     if(a==='today'||a==='date'){day=a==='today'?today():v;renderFood();window.scrollTo(0,0);return}
     if(a==='goals'){setGoals();return}
     if(a==='add'){meal=v||mealNow();addFood();return}
-    if(a==='edit'){editFood(entries(day)[+v],+v);return}
+    if(a==='editMacros'){editLoggedMacros(+v);return}
+    if(a==='edit'){const f=entries(day)[+v];if(f)editFood(f,+v);return}
     if(a==='manual'){editFood({code:v||''});return}
     if(a==='mealPhoto'){startMealPhoto();return}
     if(a==='mealPhotoBack'){drawMealPhoto();return}

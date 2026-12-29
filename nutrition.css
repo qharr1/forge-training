@@ -100,3 +100,16 @@
 .restaurantResults h3{color:var(--accent)}
 .restaurantFilter{display:flex;gap:8px;align-items:center;font-size:13px;color:var(--muted);margin:6px 0 12px}
 .restaurantFilter select{flex:1;min-width:0;min-height:42px}
+
+/* Compact diary rows with an explicit, thumb-sized nutrition correction action. */
+.diaryFoodLine{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:center;border-top:1px solid var(--line);padding:6px 0}
+.mealHead+.diaryFoodLine{border-top:0}
+.diaryFoodLine .foodRow{min-width:0;min-height:54px;padding:5px 0;color:var(--text);font-size:14px;line-height:1.4}
+.diaryFoodLine .foodRow small{font-size:12px;color:var(--muted)}
+.diaryFoodActions{display:flex;flex-direction:column;align-items:flex-end;gap:3px;flex:none}
+.diaryFoodActions>b{font-size:13px;color:var(--accent);white-space:nowrap}
+.diaryFoodActions .macroEdit{min-height:44px;min-width:88px;padding:6px 8px;font-size:12px;border-color:var(--line);color:var(--accent);background:transparent}
+.macroEditHeader{padding:12px;border:1px solid var(--line);border-radius:12px;background:var(--panel)}
+.macroEditHeader b{overflow-wrap:anywhere}.macroEditHeader small{margin-top:4px;color:var(--muted)}
+#foodSheet .macroEditFields input{min-height:48px;font-size:17px}
+#macroDayPreview{margin:14px 0 8px}
