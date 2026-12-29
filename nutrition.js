@@ -120,7 +120,7 @@ const Nutrition=(()=>{
     $('#app').innerHTML=`<div id="foodPage"><div class="row between"><h1>Nutrition</h1>${action('today','Today','small')}</div>
     <div class="foodDate">${action('date','‹','',addDays(day,-1))}<input type="date" aria-label="Food diary date" id="foodDay" value="${day}">${action('date','›','',addDays(day,1))}</div>
     ${summary(day,items)}
-    <div class="foodActions">${action('add','Search / add food','primary')}${action('scan',scanIcon+' Barcode')}</div><button class="finish" data-food="recipes">Saved recipes · ${(book().recipes||[]).length} ›</button>
+    <div class="foodActions">${action('add','Search / add food','primary')}${action('scan',scanIcon+' Barcode')}${action('mealPhoto',photoIcon+' Meal photo')}</div><button class="finish" data-food="recipes">Saved recipes · ${(book().recipes||[]).length} ›</button>
     <section class="panel"><h2>Food diary</h2>
     ${meals.map(m=>{
       const group=items.filter(f=>f.meal===m);
@@ -136,9 +136,9 @@ const Nutrition=(()=>{
     stream?.getTracks().forEach(t=>t.stop());stream=null;
     const video=$('#foodVideo');if(video)video.srcObject=null;
   }
-  function close(){stop();recipeDraft=null;recipeIndex=-1;ingredientMode=false;ingredientIndex=-1;sheet.close()}
+  function close(){stop();mealPhotoDraft=null;recipeDraft=null;recipeIndex=-1;ingredientMode=false;ingredientIndex=-1;sheet.close()}
   sheet.addEventListener('cancel',ev=>{if(recipeDraft){ev.preventDefault();if(ingredientMode)drawRecipe();else if(confirm('Discard unsaved recipe changes?'))close();}});
-  sheet.addEventListener('close',()=>{if(!sheet.open){stop();recipeDraft=null;recipeIndex=-1;ingredientMode=false;ingredientIndex=-1;sheet.replaceChildren()}});
+  sheet.addEventListener('close',()=>{if(!sheet.open){stop();mealPhotoDraft=null;recipeDraft=null;recipeIndex=-1;ingredientMode=false;ingredientIndex=-1;sheet.replaceChildren()}});
   window.addEventListener('pagehide',stop);
   document.addEventListener('visibilitychange',()=>{if(document.hidden&&$('#foodVideo')){stop();$('#scanInfo').textContent='Camera paused. Tap Scan again to restart.'}});
   function show(title,html){
@@ -191,7 +191,7 @@ const Nutrition=(()=>{
   recipeIndex=old?idx:-1;ingredientMode=false;ingredientIndex=-1;drawRecipe();
 }
   function drawRecipe(){
-  ingredientMode=false;ingredientIndex=-1;
+  ingredientMode=false;ingredientIndex=-1;mealPhotoDraft=null;
   const d=recipeDraft;
   show(recipeIndex>=0?'Edit recipe':'Create recipe',`<form id="recipeForm"><label class="label">Recipe name<input id="recipeName" maxlength="180" required placeholder="e.g. Chicken and rice" value="${esc(d.name)}"></label><label class="label">Portions in the whole batch<input id="recipeServings" type="number" inputmode="decimal" min="1" max="1000" step="any" required value="${esc(d.servings)}"></label><p class="muted">Enter the quantities used in the entire batch. Include oils, sauces and seasonings if applicable.</p><h3>Ingredients (${d.ingredients.length})</h3>${d.ingredients.map((f,i)=>`<div class="historyitem"><div class="row between"><div class="grow"><b>${esc(f.name)}</b><small style="display:block">${amount(f)} · ${val(totals([f]).sums.kcal)} kcal</small></div>${action('editIngredient','Edit','small',i)}${action('removeIngredient','Remove','small danger',i)}</div></div>`).join('')}<button type="button" class="finish" data-food="addIngredient">+ Add ingredient</button><div id="recipePreview" class="foodPreview" style="margin-top:12px"></div><button class="primary finish" type="submit">Save recipe</button>${recipeIndex>=0?action('deleteRecipe','Delete recipe','danger finish',recipeIndex):''}</form>`);
   const form=$('#recipeForm');
@@ -259,7 +259,7 @@ const Nutrition=(()=>{
         <div class="row foodSearchBox"><input id="foodSearch" class="grow" type="search" inputmode="search" enterkeyhint="search" autocomplete="off" maxlength="100" placeholder="e.g. chicken breast, Musashi" aria-label="Search foods"><button type="submit" class="primary" id="searchOnline">Search</button></div>
         <div class="row between searchScope"><small>Search saved &amp; everyday foods as you type.</small><select id="foodRegion" aria-label="Packaged product search region"><option value="au">Australia</option><option value="world">Worldwide</option></select></div>
       </form>
-      <div class="foodSearchActions">${action('scan',scanIcon+' Barcode')}${action('manual','Enter label')}${ingredientMode?'':action('recipes','Saved recipes')}</div>
+      <div class="foodSearchActions">${action('scan',scanIcon+' Barcode')}${action('mealPhoto',photoIcon+' Meal photo')}${action('manual','Enter label')}${ingredientMode?'':action('recipes','Saved recipes')}</div>
       <details class="typedBarcode"><summary>Enter barcode digits</summary><div class="row"><input id="typedCode" class="grow" inputmode="numeric" aria-label="Barcode number" placeholder="Type barcode digits">${action('lookup','Find')}</div></details>
       <div id="foodSearchResults"></div>
       <small>Everyday food values: ${afcdCredit}. ${afcdNotice} Packaged food searches send your search terms to ${credit}. Your diary and recipe data stay on this device. Verify product labels.</small>`);
@@ -350,6 +350,161 @@ const Nutrition=(()=>{
     };
     resetSearch();
   }
+  // Meal photo workflow: image stays in memory until the user explicitly requests
+  // analysis or shares it. Estimates are reviewed before diary/recipe persistence.
+  const photoIcon='<svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M3 7h4l2-3h6l2 3h4v13H3z"/><circle cx="12" cy="13" r="4"/></svg>';
+  let mealPhotoDraft=null;
+  function startMealPhoto(){
+    if(!sheet.open)meal=mealNow();
+    mealPhotoDraft={photo:null,hint:'',raw:'',estimate:null};
+    drawMealPhoto();
+  }
+  function drawMealPhoto(){
+    if(!mealPhotoDraft)mealPhotoDraft={photo:null,hint:'',raw:'',estimate:null};
+    const d=mealPhotoDraft,c=MealPhoto.getConfig();
+    show(ingredientMode?'Photograph ingredients':'Photograph meal',`
+      <p class="muted">Take a clear photo of the food, including a reference for portion size if possible. Calories and quantities are estimates.</p>
+      <div class="mealPhotoFrame" id="mealPhotoFrame">${d.photo?`<img id="mealPhotoPreview" src="${d.photo.data}" alt="Selected meal photo">`:`<div>${photoIcon}<b>Take a meal photo</b><small>Use a well-lit, overhead view.</small></div>`}</div>
+      <div class="grid2">${action('mealCamera',photoIcon+' Take photo','primary')}${action('mealLibrary','Photo library')}</div>
+      <input id="mealCameraFile" type="file" accept="image/*" capture="environment" hidden>
+      <input id="mealLibraryFile" type="file" accept="image/*" hidden>
+      <label class="label">Portion details (optional)<textarea id="mealPhotoHint" rows="2" maxlength="800" placeholder="e.g. 150 g cooked chicken, rice, 1 tbsp olive oil">${esc(d.hint)}</textarea></label>
+      <small>Known weights and ingredients are more reliable than visual estimates.</small>
+      <p id="mealPhotoStatus" class="foodSearchStatus" role="status">${d.photo?'Photo ready.':''}</p>
+      ${c?`<button type="button" class="primary finish" data-food="mealAnalyze" id="mealAnalyze" ${d.photo?'':'disabled'}>Analyse photo with AI</button><small>Uploads only this photo and portion note to your connected AI service. Usage charges may apply.</small>${action('mealChatGPT','Use ChatGPT &amp; import estimate','finish')}${action('mealPhotoSettings','Photo settings','finish small')}`:`${action('mealChatGPT','ChatGPT estimate (copy / import)','primary finish')}<small>Automatic AI is not connected. Use ChatGPT manually, or configure your private server for one-tap analysis.</small>${action('mealPhotoSettings','Connect automatic analysis','finish')}`}
+      <small>Photos are kept in memory only, not in your food diary or backup. No estimates are saved until you review them.</small>`);
+    const hint=$('#mealPhotoHint');hint.oninput=()=>d.hint=hint.value;
+    const token=run;
+    for(const id of ['mealCameraFile','mealLibraryFile'])$('#'+id).onchange=async ev=>{
+      const file=ev.target.files?.[0];ev.target.value='';if(!file)return;
+      $('#mealPhotoStatus').textContent='Preparing photo…';
+      const analyse=$('#mealAnalyze');if(analyse)analyse.disabled=true;
+      try{const photo=await MealPhoto.fromImage(file);if(token!==run)return;d.photo=photo;d.estimate=null;drawMealPhoto()}
+      catch(e){if(token===run){$('#mealPhotoStatus').textContent=e.message;if(analyse)analyse.disabled=!d.photo}}
+    };
+  }
+  function mealPhotoSettings(){
+    const c=MealPhoto.getConfig()||{};
+    show('Connect photo analysis',`
+      <p>Automatic photo analysis requires your private server. Never paste an OpenAI API key into this app.</p>
+      <form id="mealConnectForm"><label class="label">Analysis endpoint (HTTPS)<input id="mealEndpoint" type="url" placeholder="https://your-worker.workers.dev/analyze" required value="${esc(c.endpoint||'')}"></label>
+      <label class="label">Private server access token<input id="mealToken" type="password" autocomplete="off" required minlength="24" value="${esc(c.token||'')}"></label>
+      <button type="button" class="finish" id="makeMealToken">Generate a private token</button>
+      <small>Use the same token in your server's MEAL_ACCESS_TOKEN secret. This is not your OpenAI API key. The connection is stored only on this device and is excluded from backups.</small>
+      <button class="primary finish">Save connection</button></form>
+      <p><a href="https://github.com/qharr1/forge-training/blob/main/PHOTO-SETUP.md" target="_blank" rel="noopener noreferrer">Automatic analysis setup instructions</a></p>
+      ${c?action('mealDisconnect','Disconnect','danger finish'):''}
+      ${action('mealPhotoBack','Back to meal photo','finish')}`);
+    $('#makeMealToken').onclick=()=>{const f=$('#mealToken');f.value=MealPhoto.randomToken();f.type='text';f.select();$('#foodError').textContent='Copy this private token into the server secret before saving the connection.'};
+    $('#mealConnectForm').onsubmit=ev=>{ev.preventDefault();try{MealPhoto.setConfig({endpoint:$('#mealEndpoint').value.trim(),token:$('#mealToken').value.trim()});drawMealPhoto();toast('Photo connection saved')}catch(e){$('#foodError').textContent=e.message}};
+  }
+  function mealChatGPT(){
+    const d=mealPhotoDraft||(mealPhotoDraft={photo:null,hint:'',raw:'',estimate:null});
+    const prompt=MealPhoto.instruction+(d.hint?'\nUser-provided portion details: '+d.hint:'');
+    show('ChatGPT photo estimate',`
+      <p>Upload your meal photo to ChatGPT with the prompt below, then paste the JSON response here. This does not use a separate API key.</p>
+      ${d.photo?`<div class="mealPhotoFrame smallPhoto"><img alt="Selected meal photo" src="${d.photo.data}"></div>`:''}
+      <div class="grid2"><button type="button" class="primary" id="copyMealPrompt">Copy prompt</button><a class="foodLinkButton" href="https://chatgpt.com/" target="_blank" rel="noopener noreferrer">Open ChatGPT</a></div>
+      ${d.photo?'<button type="button" class="finish" id="shareMealPhoto">Share photo &amp; prompt</button>':''}
+      <small>Attach the image yourself in ChatGPT if the share sheet does not support it. ChatGPT will not receive anything until you share or upload it.</small>
+      <details><summary>View prompt</summary><textarea id="mealPrompt" rows="5" readonly>${esc(prompt)}</textarea></details>
+      <form id="mealImportForm"><label class="label">Paste ChatGPT's JSON estimate<textarea id="mealResponse" rows="7" required placeholder='{"items":[...],"note":"..."}'>${esc(d.raw)}</textarea></label><button class="primary finish">Review estimates</button></form>
+      ${action('mealPhotoBack','Back to meal photo','finish')}`);
+    $('#copyMealPrompt').onclick=async()=>{
+      try{await navigator.clipboard.writeText(prompt);toast('Prompt copied')}catch{$('#mealPrompt').closest('details').open=true;$('#mealPrompt').select();$('#foodError').textContent='Select and copy the prompt manually.'}
+    };
+    const share=$('#shareMealPhoto');
+    if(share){
+      if(!navigator.share||!navigator.canShare?.({files:[d.photo.file]}))share.hidden=true;
+      else share.onclick=async()=>{try{await navigator.share({files:[d.photo.file],text:prompt,title:'Meal photo estimate'})}catch(e){if(e.name!=='AbortError')$('#foodError').textContent='Sharing not available. Copy the prompt and attach the photo in ChatGPT.'}};
+    }
+    $('#mealResponse').oninput=ev=>d.raw=ev.target.value;
+    $('#mealImportForm').onsubmit=ev=>{ev.preventDefault();try{const estimate=MealPhoto.parse($('#mealResponse').value);reviewMealPhoto(estimate)}catch(e){$('#foodError').textContent=e.message}};
+  }
+  async function analyzeMealPhoto(){
+    const d=mealPhotoDraft;if(!d?.photo)return;
+    const c=MealPhoto.getConfig();if(!c){mealPhotoSettings();return}
+    const btn=$('#mealAnalyze'),status=$('#mealPhotoStatus'),token=run;
+    if(btn.disabled)return;btn.disabled=true;status.textContent='Identifying foods and estimating portions…';
+    const controller=request=new AbortController();
+    const timeout=setTimeout(()=>controller.abort(),60000);
+    try{
+      const estimate=await MealPhoto.analyze(d.photo,d.hint,controller.signal);
+      if(token===run)reviewMealPhoto(estimate);
+    }catch(e){if(token===run){status.textContent=e.name==='AbortError'?'Analysis timed out. Try again or use ChatGPT import.':e.message;btn.disabled=false}}
+    finally{clearTimeout(timeout);if(request===controller)request=null}
+  }
+  function reviewMealPhoto(estimate){
+    const d=mealPhotoDraft||(mealPhotoDraft={photo:null,hint:'',raw:''});
+    d.estimate=estimate;
+    if(!estimate.items.length){show('No food recognised',`<p>${esc(estimate.note||'The image did not contain a recognisable meal.')}</p>${action('mealPhotoBack','Try another photo','primary finish')}${action('add','Find food manually','finish',meal||mealNow())}`);return}
+    const draft=estimate.items.map(f=>({...f,values:{...f.values}}));
+    const basis=f=>f.unit==='serving'?1:100;
+    const density=f=>Object.fromEntries(keys.map(k=>[k,f.values[k]==null?null:round(f.values[k]*basis(f)/f.qty)]));
+    const items=draft.map(f=>({name:f.name,code:'',source:'photo',unit:f.unit,qty:f.qty,byServe:f.unit==='serving',portion:null,meal:meal||mealNow(),values:density(f),confidence:f.confidence,note:f.note}));
+    function draw(){
+      show('Review meal estimate',`
+        <div class="foodPreview mealEstimateNotice"><b>AI estimate — confirm before saving</b><small>${esc(estimate.note||'Portions, oils and preparation can be difficult to identify from a photo.')}
+        Adjust quantities and remove incorrect items. All amounts are approximate.</small></div>
+        <div class="foodPreview" id="mealEstimateTotal"></div>
+        <form id="mealReviewForm">
+        ${ingredientMode?'':`<label class="label">Meal<select id="mealEstimateMeal">${options(meals,meal||mealNow())}</select></label>`}
+        <div id="mealEstimatedItems">${items.map((f,i)=>`<section class="mealEstimateItem" data-meal-item="${i}">
+          <div class="row between"><small>${esc(f.confidence)} confidence</small><button type="button" class="small danger" data-remove-estimate="${i}">Remove</button></div>
+          <label class="label">Food<input data-est-name="${i}" maxlength="180" required value="${esc(f.name)}"></label>
+          <div class="grid2">${input('estQty-'+i,ingredientMode?'Batch quantity ('+f.unit+')':'Quantity ('+f.unit+')',f.qty,'min="0.001" required')}<div class="mealEstimateEnergy"><small>Estimated energy</small><b data-meal-energy="${i}">—</b></div></div>
+          <div class="foodTriple" data-meal-macros="${i}"></div>
+          ${f.note?`<small class="muted">${esc(f.note)}</small>`:''}
+          <details><summary>Edit nutrition per ${labels[f.unit]}</summary><div class="grid2">${keys.map(k=>input('est-'+i+'-'+k,fields[k]+' ('+unit(k)+')',f.values[k],k==='kcal'?'required':'')).join('')}</div></details>
+        </section>`).join('')}</div>
+        <label class="row mealConfirm"><input type="checkbox" id="mealEstimateChecked" required> I reviewed the foods and estimated quantities.</label>
+        <button class="primary finish" id="saveMealEstimate">${ingredientMode?'Add to recipe':'Add meal to diary'}</button>
+        </form>${action('mealPhotoBack','Back to photo','finish')}`);
+      const form=$('#mealReviewForm');
+      function capture(){
+        if(!ingredientMode)meal=$('#mealEstimateMeal').value;
+        items.forEach((f,i)=>{
+          f.name=$('[data-est-name="'+i+'"]').value.trim();
+          f.qty=num($('#estQty-'+i).value);
+          f.meal=meal||mealNow();
+          for(const k of keys)f.values[k]=num($('#est-'+i+'-'+k).value);
+        });
+      }
+      function update(){
+        capture();
+        const validItems=items.filter(f=>positive(f.qty)&&f.values.kcal!=null);
+        items.forEach((f,i)=>{
+          const s=positive(f.qty)?totals([f]).sums:{};
+          $('[data-meal-energy="'+i+'"]').textContent=s.kcal==null?'—':val(s.kcal)+' kcal';
+          $('[data-meal-macros="'+i+'"]').innerHTML=main.slice(1).map(k=>`<span>${fields[k]}<br><b>${val(s[k])} g</b></span>`).join('');
+        });
+        const t=totals(validItems);
+        $('#mealEstimateTotal').innerHTML=`<b>Meal estimate · ${val(t.sums.kcal)} kcal</b><div class="foodTriple">${main.slice(1).map(k=>`<span>${fields[k]}<br><b>${val(t.sums[k])} g</b></span>`).join('')}</div>${keys.some(k=>t.missing[k])?'<small>Some nutrients are missing. Totals include known values only.</small>':''}`;
+        $('#saveMealEstimate').disabled=!items.length||validItems.length!==items.length;
+      }
+      form.oninput=ev=>{if(ev.target.id!=='mealEstimateChecked')$('#mealEstimateChecked').checked=false;update()};
+      form.addEventListener('invalid',ev=>{const detail=ev.target.closest('details');if(detail)detail.open=true},true);
+      $('#mealEstimatedItems').onclick=ev=>{
+        const b=ev.target.closest('[data-remove-estimate]');if(!b)return;capture();items.splice(+b.dataset.removeEstimate,1);draw();
+      };
+      form.onsubmit=ev=>{
+        ev.preventDefault();capture();
+        if(!items.length||!$('#mealEstimateChecked').checked)return;
+        // No image or raw AI payload is persisted, just reviewed food snapshots.
+        const logs=items.map(({confidence,note,...f})=>f);
+        try{
+          validate({goals:{},days:{[day]:logs}});
+          if(ingredientMode&&recipeDraft){
+            if(recipeDraft.ingredients.length+logs.length>200)throw Error('Maximum 200 recipe ingredients.');
+            recipeDraft.ingredients.push(...logs);mealPhotoDraft=null;drawRecipe();return;
+          }
+          commit({...book(),days:{...book().days,[day]:[...entries(day),...logs]}},'Meal estimate added');
+        }catch(e){$('#foodError').textContent=e.message}
+      };
+      update();
+    }
+    draw();
+  }
   function editFood(f={},idx=-1,note=''){
     const v=f.values||{},basis=f.unit||'serving';
     show(ingredientMode?(ingredientIndex>=0?'Edit ingredient':'Add ingredient'):idx>=0?'Edit food':'Log food',`
@@ -366,7 +521,7 @@ const Nutrition=(()=>{
       <div class="grid2">${input('nut-kcal','Energy',v.kcal,'required')}<label class="label">Energy unit<select id="energyUnit"><option>kcal</option><option>kJ</option></select></label></div>
       <div class="grid2">${keys.slice(1).map(k=>input('nut-'+k,fields[k]+' ('+unit(k)+')',v[k])).join('')}</div>
       <small>Use the same column on the pack for every value. Leave unknown nutrients blank.</small></details>
-      ${f.code?`<small>Barcode ${esc(f.code)} · ${f.source==='off'?credit:'Label entry'}</small>`:f.source==='afcd'?`<small>Reference: ${afcdCredit}. ${afcdNotice}</small>`:''}
+      ${f.code?`<small>Barcode ${esc(f.code)} · ${f.source==='off'?credit:'Label entry'}</small>`:f.source==='afcd'?`<small>Reference: ${afcdCredit}. ${afcdNotice}</small>`:f.source==='photo'?'<small>Reviewed photo estimate. Values remain approximate.</small>':''}
       <button class="primary finish" id="logFood">${ingredientMode?'Save ingredient':idx>=0?'Save changes':'Add to diary'}</button>
       ${idx>=0?action('delete','Remove entry','danger finish',idx):''}</form>`);
     const form=$('#foodForm'),unitField=$('#basis'),qty=$('#qty'),mode=$('#portionMode'),size=$('#portion');
@@ -383,7 +538,7 @@ const Nutrition=(()=>{
       const values={};
       for(const k of keys)values[k]=num($('#nut-'+k).value);
       if(values.kcal!=null&&$('#energyUnit').value==='kJ')values.kcal=round(values.kcal/4.184);
-      return {name:$('#foodName').value.trim(),code:f.code||'',source:['off','recipe','afcd'].includes(f.source)?f.source:'label',...(f.source==='afcd'&&f.foodId?{foodId:f.foodId}:{}),unit:unitField.value,
+      return {name:$('#foodName').value.trim(),code:f.code||'',source:['off','recipe','afcd','photo'].includes(f.source)?f.source:'label',...(f.source==='afcd'&&f.foodId?{foodId:f.foodId}:{}),unit:unitField.value,
         meal:$('#foodMeal').value,qty:num(qty.value),portion:num(size.value),byServe:mode.value==='serving',values};
     }
     function preview(){
@@ -539,6 +694,14 @@ const Nutrition=(()=>{
     if(a==='add'){meal=v||mealNow();addFood();return}
     if(a==='edit'){editFood(entries(day)[+v],+v);return}
     if(a==='manual'){editFood({code:v||''});return}
+    if(a==='mealPhoto'){startMealPhoto();return}
+    if(a==='mealPhotoBack'){drawMealPhoto();return}
+    if(a==='mealPhotoSettings'){mealPhotoSettings();return}
+    if(a==='mealDisconnect'){if(confirm('Disconnect your private photo service? Past entries stay saved.')){MealPhoto.setConfig(null);drawMealPhoto()}return}
+    if(a==='mealCamera'){$('#mealCameraFile').click();return}
+    if(a==='mealLibrary'){$('#mealLibraryFile').click();return}
+    if(a==='mealAnalyze'){analyzeMealPhoto();return}
+    if(a==='mealChatGPT'){mealChatGPT();return}
     if(a==='scan'){if(!sheet.open)meal=mealNow();startCamera();return}
     if(a==='photo'){$('#codePhoto').click();return}
     if(a==='lookup'){lookup($('#typedCode').value);return}

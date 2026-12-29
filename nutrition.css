@@ -71,3 +71,28 @@
 .foodQuick>div{display:flex;flex-wrap:wrap;gap:7px;margin-top:8px}
 .foodQuick button{font-size:13px;padding:7px 12px;min-height:36px}
 @media(max-width:365px){.foodSearchActions button{font-size:12px;padding:5px}.foodResult .foodResultName{font-size:14px}.searchScope select{max-width:105px}}
+
+/* Camera meal estimation */
+#foodPage .foodActions{grid-template-columns:1.3fr 1fr 1fr}
+#foodPage .foodActions button{font-size:13px;line-height:1.2}
+.foodActions svg{width:19px;height:19px;flex:none}
+@media(max-width:380px){#foodPage .foodActions button{font-size:12px;gap:3px}}
+#foodSheet textarea{width:100%;min-height:60px;resize:vertical;box-sizing:border-box;background:#101b26;color:var(--text);border:1px solid var(--line);border-radius:10px;font-size:16px;padding:11px;font-family:inherit;line-height:1.45}
+.mealPhotoFrame{margin:12px 0;min-height:155px;display:grid;place-items:center;background:#101b26;border:1px dashed var(--line);border-radius:14px;overflow:hidden;text-align:center}
+.mealPhotoFrame>div{padding:18px;display:grid;justify-items:center;gap:7px;color:var(--muted)}
+.mealPhotoFrame>div svg{width:38px;height:38px;color:var(--accent)}
+.mealPhotoFrame img{display:block;max-width:100%;max-height:280px;width:100%;object-fit:contain}
+.smallPhoto img{max-height:170px}
+.foodLinkButton{display:flex;align-items:center;justify-content:center;min-height:44px;padding:8px;text-decoration:none;background:#101b26;border:1px solid var(--line);border-radius:12px;color:var(--accent);font-weight:600;text-align:center}
+.mealEstimateNotice{margin-top:0}
+.mealEstimateNotice small{margin-top:7px}
+.mealEstimateItem{padding:11px 0 16px;border-bottom:1px solid var(--line)}
+.mealEstimateItem .row>small{text-transform:capitalize;color:var(--muted)}
+.mealEstimateItem .foodTriple{background:#101b26;border-radius:9px;padding:10px;margin:8px 0;font-size:12px}
+.mealEstimateItem .foodTriple b{font-size:15px}
+.mealEstimateEnergy{align-self:end;padding:7px 8px}
+.mealEstimateEnergy b{display:block;color:var(--accent);font-size:19px}
+.mealConfirm{align-items:flex-start;margin:16px 0;font-size:14px;line-height:1.4}
+.mealConfirm input{width:24px;min-width:24px;height:24px;margin:0}
+.mealPhotoFrame img{max-height:190px}
+.smallPhoto img{max-height:150px}
