@@ -243,5 +243,18 @@ Sweet Chilli Sauce (15 g)|0|0|9|0
         publishedKj:published?+kj:null});
     }
   }
-  return rows;
+  // The official menu marks these fourteen udon dishes as available in mini sizes.
+  // No dependable nutrition panel or serving-size ratio was found for the mini bowls.
+  // Use half the regular listed energy and estimated macros as a transparent,
+  // editable starting assumption, NOT a published mini energy value.
+  const miniChoices=new Set([
+    'Chicken Karaage Udon','Chicken Katsu Udon','Ebi Tempura Udon','Kakiage Udon',
+    'Original Udon','Vege Tempura Udon','Wagyu Beef Udon',
+    'Chicken Karaage Curry Udon','Chicken Katsu Curry Udon','Ebi Tempura Curry Udon',
+    'Kakiage Curry Udon','Original Curry Udon','Vege Tempura Curry Udon','Wagyu Beef Curry Udon'
+  ]);
+  return rows.flatMap(row=>miniChoices.has(row.name)?[row,{
+    ...row,name:'Mini '+row.name,defaultQty:1,publishedKj:null,estimatedMini:true,
+    values:Object.fromEntries(Object.entries(row.values).map(([k,v])=>[k,v==null?null:v/2]))
+  }]:[row]);
 })();

@@ -235,12 +235,12 @@ const Nutrition=(()=>{
   const sushiNorm=s=>norm(s).replace(/\band\b/g,' ').replace(/ +/g,' ').trim();
   const restaurantFoods=typeof SUSHI_TRAIN_FOODS==='undefined'?[]:SUSHI_TRAIN_FOODS.map(r=>{
     const food={name:'Sushi Train — '+r.name,code:'',source:'sushi-train',unit:'serving',qty:r.defaultQty,byServe:true,portion:null,
-      restaurantPiece:r.pieces>0,restaurantCategory:r.category,menuEnergy:r.publishedKj!=null,menuKj:r.publishedKj,menuReferenceCount:r.pieces||1,
+      restaurantPiece:r.pieces>0,estimatedMini:!!r.estimatedMini,restaurantCategory:r.category,menuEnergy:r.publishedKj!=null,menuKj:r.publishedKj,menuReferenceCount:r.pieces||1,
       values:Object.fromEntries(keys.map(k=>[k,r.values[k]==null?null:round(r.values[k])]))};
     return {food,search:sushiNorm(food.name+' '+r.category+' Australia '+(r.category==='Entree'?'side appetizer':'')+' '+(r.name.includes('Karaage')?'karage fried chicken':'')+' '+(r.name.includes('Mixed Sashimi')?'mix sashimi':'')+' '+(r.name.includes('Kakiage')?'vegetable tempura':'') )};
   });
   const restaurantCategories=['All categories',...new Set(restaurantFoods.map(x=>x.food.restaurantCategory))];
-  const restaurantNote=f=>f.menuEnergy
+  const restaurantNote=f=>f.estimatedMini?'Mini bowl estimate: assumed half the energy and macros of a regular udon. Actual mini serving size and nutrition are unverified; adjust if needed.':f.menuEnergy
     ?'Starting energy from a published Australian takeaway listing, scaled to the selected amount. Protein, carbs and fat are estimates, not official Sushi Train values.'
     :'Estimated energy, protein, carbs and fat using typical ingredients and portion assumptions; not an official Sushi Train nutrition panel.';
   const searchCache=new Map(),searchTimes=[];
@@ -358,7 +358,7 @@ const Nutrition=(()=>{
       }
       try{
         const params=new URLSearchParams({q:(scope==='au'?'countries:"en:australia" ':'')+text,page_size:'24',page:String(page),boost_phrase:'true',fields:fieldsQuery+',countries'});
-        const response=await fetch('https://search.openfoodfacts.org/search?'+params,{credentials:'omit',referrerPolicy:'no-referrer',headers:{'X-User-Agent':'ForgeTraining/1.14 (https://github.com/qharr1/forge-training)'},signal:controller.signal});
+        const response=await fetch('https://search.openfoodfacts.org/search?'+params,{credentials:'omit',referrerPolicy:'no-referrer',headers:{'X-User-Agent':'ForgeTraining/1.14.1 (https://github.com/qharr1/forge-training)'},signal:controller.signal});
         if(!response.ok)throw new Error('HTTP '+response.status);
         const data=await response.json();
         if(!Array.isArray(data.hits))throw Error('Invalid search response');
@@ -572,7 +572,7 @@ const Nutrition=(()=>{
       const values={};
       for(const k of keys)values[k]=num($('#nut-'+k).value);
       if(values.kcal!=null&&$('#energyUnit').value==='kJ')values.kcal=round(values.kcal/4.184);
-      return {name:$('#foodName').value.trim(),code:f.code||'',source:['off','recipe','afcd','photo','sushi-train'].includes(f.source)?f.source:'label',...(restaurant?{restaurantPiece:!!f.restaurantPiece,restaurantCategory:f.restaurantCategory,menuEnergy:!!f.menuEnergy,menuKj:f.menuKj,menuReferenceCount:f.menuReferenceCount}:{}),...(f.source==='afcd'&&f.foodId?{foodId:f.foodId}:{}),unit:unitField.value,
+      return {name:$('#foodName').value.trim(),code:f.code||'',source:['off','recipe','afcd','photo','sushi-train'].includes(f.source)?f.source:'label',...(restaurant?{restaurantPiece:!!f.restaurantPiece,estimatedMini:!!f.estimatedMini,restaurantCategory:f.restaurantCategory,menuEnergy:!!f.menuEnergy,menuKj:f.menuKj,menuReferenceCount:f.menuReferenceCount}:{}),...(f.source==='afcd'&&f.foodId?{foodId:f.foodId}:{}),unit:unitField.value,
         meal:$('#foodMeal').value,qty:num(qty.value),portion:num(size.value),byServe:mode.value==='serving',values};
     }
     function preview(){
@@ -648,7 +648,7 @@ const Nutrition=(()=>{
     const timeout=setTimeout(()=>controller.abort(),15000);
     try{
       const response=await fetch('https://world.openfoodfacts.org/api/v2/product/'+code+'.json?fields='+fieldsQuery,
-        {credentials:'omit',referrerPolicy:'no-referrer',headers:{'X-User-Agent':'ForgeTraining/1.14 (https://github.com/qharr1/forge-training)'},signal:controller.signal});
+        {credentials:'omit',referrerPolicy:'no-referrer',headers:{'X-User-Agent':'ForgeTraining/1.14.1 (https://github.com/qharr1/forge-training)'},signal:controller.signal});
       if(!response.ok&&response.status!==404)throw Error();
       const info=response.status===404?{}:await response.json();
       if(id!==run)return;
