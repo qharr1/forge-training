@@ -113,3 +113,15 @@
 .macroEditHeader b{overflow-wrap:anywhere}.macroEditHeader small{margin-top:4px;color:var(--muted)}
 #foodSheet .macroEditFields input{min-height:48px;font-size:17px}
 #macroDayPreview{margin:14px 0 8px}
+
+/* Meal timing and check-ins */
+.mealReminder{display:grid;gap:8px}.mealReminder small{display:block;line-height:1.4}
+.mealReminder p{margin:3px 0;font-size:14px;line-height:1.4}
+.mealReminder.reminderDue{border-color:var(--accent)}
+.mealReminderActions{display:flex;gap:8px;flex-wrap:wrap}
+.mealReminderActions button{flex:1;min-height:44px}
+.mealTimeField input[type=time],#mealReminderForm input[type=time]{min-width:0;width:100%;box-sizing:border-box;font-size:16px;min-height:44px}
+.mealTimeField input[type=time]{text-align:left}
+.mealTimeField small{font-weight:400;line-height:1.4}
+#mealReminderForm{display:grid;gap:12px}#mealReminderForm .mealConfirm{align-items:center;gap:8px}
+#mealReminderForm .foodPreview{display:grid;gap:8px}

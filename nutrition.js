@@ -12,6 +12,11 @@ const Nutrition=(()=>{
   const isObj=v=>v&&typeof v==='object'&&!Array.isArray(v);
   const positive=v=>Number.isFinite(v)&&v>0&&v<=100000;
   const dayOK=d=>validDate(d)&&addDays(d,0)===d;
+  const timeOK=t=>typeof t==='string'&&/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(t);
+  const localTime=(d=new Date())=>String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0');
+  const dateTime=(d,t)=>new Date(d+'T'+t+':00').getTime();
+  const timeLabel=t=>timeOK(t)?t:'Time not set';
+  const timeField=(id,value)=>`<label class="label mealTimeField">Time eaten<input type="time" id="${id}" value="${esc(value||'')}"><small>Change this if you ate earlier. Leave blank if unknown.</small></label>`;
   const nutrients=v=>isObj(v)&&keys.every(k=>v[k]==null||Number.isFinite(v[k])&&v[k]>=0&&v[k]<=100000);
   function validate(n){
     if(n===undefined)return;
@@ -19,6 +24,10 @@ const Nutrition=(()=>{
     if(!isObj(n)||!isObj(n.days)||!isObj(n.goals))fail();
     for(const [d,g] of Object.entries(n.goals)){
       if(!dayOK(d)||!nutrients(g)||!goals.includes(g.aim)||!positive(g.kcal))fail();
+    }
+    if(n.reminders!==undefined){
+      const r=n.reminders;
+      if(!isObj(r)||typeof r.enabled!=='boolean'||typeof r.phone!=='boolean'||!Number.isInteger(r.interval)||r.interval<60||r.interval>360||!timeOK(r.start)||!timeOK(r.end)||r.start>=r.end)fail();
     }
     if(n.recipes!==undefined){
       if(!Array.isArray(n.recipes)||n.recipes.length>2000)fail();
@@ -32,6 +41,7 @@ const Nutrition=(()=>{
       if(!dayOK(d)||!Array.isArray(entries))fail();
       for(const f of entries)if(!isObj(f)||typeof f.name!=='string'||!f.name.trim()||f.name.length>180||
         typeof f.code!=='string'||!/^\d{0,14}$/.test(f.code)||!meals.includes(f.meal)||!Object.hasOwn(labels,f.unit)||
+        (f.eatenTime!=null&&!timeOK(f.eatenTime))||(f.loggedAt!=null&&(typeof f.loggedAt!=='string'||!Number.isFinite(Date.parse(f.loggedAt))))||
         !positive(f.qty)||!nutrients(f.values)||f.values.kcal==null||typeof f.byServe!=='boolean'||
         (f.portion!=null&&!positive(f.portion))||(f.byServe&&f.unit!=='serving'&&!f.portion))fail();
     }
@@ -107,6 +117,96 @@ const Nutrition=(()=>{
   const action=(a,t,cls='',v='')=>`<button type="button" data-food="${a}" data-value="${esc(v)}" class="${cls}">${t}</button>`;
   const scanIcon='<svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M3 8V4h4m10 0h4v4M3 16v4h4m10 0h4v-4M6 8v8m3-8v8m3-8v8m2-8v8m4-8v8"/></svg>';
   const credit='<a href="https://world.openfoodfacts.org/" target="_blank" rel="noopener noreferrer">Open Food Facts</a> · <a href="https://opendatacommons.org/licenses/odbl/1-0/" target="_blank" rel="noopener noreferrer">ODbL</a>';
+  // Meal reminders use today’s actual diary times, never the time of an older imported record.
+  const reminderDefaults={enabled:false,phone:false,interval:180,start:'06:00',end:'21:00'};
+  const reminderPrefs=()=>({...reminderDefaults,...book().reminders});
+  const reminderKey='forge_training_meal_reminder_v1';
+  let fallbackReminder={};
+  function reminderState(){
+    try{return JSON.parse(localStorage.getItem(reminderKey)||'{}')||{}}catch{return fallbackReminder}
+  }
+  function writeReminder(state){
+    fallbackReminder=state;
+    try{localStorage.setItem(reminderKey,JSON.stringify(state))}catch{}
+  }
+  function reminderInfo(now=Date.now()){
+    const r=reminderPrefs(),d=today(),list=entries(d);
+    const start=dateTime(d,r.start),end=dateTime(d,r.end);
+    const timed=list.filter(f=>timeOK(f.eatenTime)&&dateTime(d,f.eatenTime)<=now);
+    const latest=timed.map(f=>f.eatenTime).sort().at(-1);
+    const last=latest?dateTime(d,latest):null;
+    const signature=[d,latest||'none',r.interval,r.start,r.end].join('|');
+    const saved=reminderState(),state=saved.signature===signature?saved:{signature};
+    const result={r,d,latest,signature,state,active:false,due:false,status:'',next:null};
+    if(!r.enabled){result.status='Reminders off · set a check-in interval';return result}
+    if(now>=end){result.status='Quiet hours · reminders resume tomorrow';return result}
+    if(list.some(f=>!timeOK(f.eatenTime))){result.status='Add times to today’s untimed entries to calculate your next check-in.';return result}
+    const goal=goalAt(d);
+    if(goal&&totals(list).sums.kcal>=goal.kcal){result.status='Calorie goal logged · reminders paused for today';return result}
+    const next=Math.max(start,(last??start)+r.interval*60000,Number(state.snoozeUntil)||0);
+    result.next=next;
+    if(next>=end){result.status='No further check-ins scheduled today';return result}
+    if(state.dismissed){result.status='Check-in dismissed · next reminder after a new timed entry';return result}
+    if(now<start){result.status='Quiet hours · check-in at '+localTime(new Date(next));return result}
+    result.active=true;
+    result.due=now>=next;
+    const minutes=Math.max(0,Math.floor((now-(last??start))/60000));
+    const elapsed=Math.floor(minutes/60)+'h '+String(minutes%60).padStart(2,'0')+'m';
+    result.status=result.due?(latest?'No food logged for '+elapsed+'.':'No timed food logged yet today.'):'Next check-in '+localTime(new Date(next))+' · '+(latest?'last food '+latest:'no food logged yet');
+    return result;
+  }
+  function reminderContents(info){
+    return `<div class="row between"><b>Meal reminders</b>${action('reminders','Settings','small')}</div>
+      <small>${esc(info.status)}</small>
+      ${info.due?`<p>If you planned to eat, check your diary or have a snack if hungry.</p><div class="mealReminderActions">${action('reminderSnooze','Snooze 30 min','small')}${action('reminderDismiss','Dismiss','small')}</div>`:''}`;
+  }
+  function tickReminder(){
+    if(document.hidden)return;
+    const info=reminderInfo(),box=$('#mealReminderStatus');
+    if(box){const html=reminderContents(info);if(box.innerHTML!==html)box.innerHTML=html;box.classList.toggle('reminderDue',info.due)}
+    if(!info.due||info.state.notified)return;
+    writeReminder({...info.state,signature:info.signature,notified:true});
+    toast('Meal check-in: no recent timed food logged. Check your diary.');
+    if(info.r.phone&&typeof Notification!=='undefined'&&Notification.permission==='granted'&&navigator.serviceWorker){
+      navigator.serviceWorker.getRegistration().then(reg=>reg?.showNotification('Forge Training · Meal check-in',{
+        body:'No recent timed food logged. Check your diary or have a snack if hungry.',tag:'forge-meal-check',icon:'./icon-192.png'
+      })).catch(()=>{});
+    }
+  }
+  function changeReminder(actionName){
+    const info=reminderInfo();
+    if(!info.due)return;
+    writeReminder(actionName==='reminderSnooze'?{signature:info.signature,snoozeUntil:Date.now()+30*60000}:{signature:info.signature,dismissed:true});
+    tickReminder();
+  }
+  const notificationStatus=()=>typeof Notification==='undefined'||!navigator.serviceWorker?'Phone notification permission unavailable in this browser.':Notification.permission==='granted'?'Phone notification permission granted.':Notification.permission==='denied'?'Phone notifications blocked. Check iPhone settings.':'Permission not yet granted.';
+  function reminderSettings(){
+    const r=reminderPrefs();
+    show('Meal reminders',`<form id="mealReminderForm">
+      <label class="row mealConfirm"><input type="checkbox" id="reminderEnabled" ${r.enabled?'checked':''}> Enable meal check-ins</label>
+      <label class="label">Check in after<select id="reminderInterval">${[60,90,120,150,180,210,240,300,360].map(n=>`<option value="${n}" ${n===r.interval?'selected':''}>${Math.floor(n/60)}h${n%60?' '+n%60+'m':''}</option>`).join('')}</select></label>
+      <div class="grid2"><label class="label">From<input type="time" id="reminderStart" required value="${r.start}"></label><label class="label">Until<input type="time" id="reminderEnd" required value="${r.end}"></label></div>
+      <small>Check-ins pause after your calorie goal is logged and outside these hours. They use food diary times, not proof that you've eaten.</small>
+      <div class="foodPreview"><label class="row mealConfirm"><input type="checkbox" id="reminderPhone" ${r.phone?'checked':''}> Phone alerts while app is active</label><small id="reminderPermission">${notificationStatus()}</small>${action('mealPermission','Allow phone notifications','small finish')}<small>On iPhone, add Forge Training to the Home Screen. Background or lock-screen alerts are not guaranteed; this version checks while the app is open and when you return.</small></div>
+      <button class="primary finish">Save reminder settings</button></form>`);
+    $('#mealReminderForm').onsubmit=ev=>{
+      ev.preventDefault();
+      const next={enabled:$('#reminderEnabled').checked,phone:$('#reminderPhone').checked,interval:+$('#reminderInterval').value,start:$('#reminderStart').value,end:$('#reminderEnd').value};
+      if(!timeOK(next.start)||!timeOK(next.end)||next.start>=next.end){$('#foodError').textContent='Choose a start time earlier than the end time.';return}
+      writeReminder({});
+      commit({...book(),reminders:next},'Reminder settings saved');
+      tickReminder();
+    };
+  }
+  async function allowMealNotifications(){
+    try{
+      if(typeof Notification==='undefined'||!navigator.serviceWorker)throw Error();
+      const permission=await Notification.requestPermission();
+      if(!$('#reminderPermission'))return;
+      $('#reminderPermission').textContent=notificationStatus();
+      if(permission==='granted')$('#reminderPhone').checked=true;
+    }catch{if($('#reminderPermission'))$('#reminderPermission').textContent='Phone notification permission is unavailable. In-app check-ins still work.'}
+  }
   function rollDay(){
     const now=today();
     if(calendarToday===now||sheet.open)return;
@@ -114,26 +214,29 @@ const Nutrition=(()=>{
     calendarToday=now;
     if(tab==='nutrition')renderFood();
   }
-  document.addEventListener('visibilitychange',()=>{if(!document.hidden)rollDay()});
-  setInterval(rollDay,60000);
+  document.addEventListener('visibilitychange',()=>{if(!document.hidden){rollDay();tickReminder()}});
+  window.addEventListener('pageshow',()=>{rollDay();tickReminder()});
+  setInterval(()=>{rollDay();tickReminder()},30000);
   function renderFood(){
     const items=entries(day);
     $('#app').innerHTML=`<div id="foodPage"><div class="row between"><h1>Nutrition</h1>${action('today','Today','small')}</div>
     <div class="foodDate">${action('date','‹','',addDays(day,-1))}<input type="date" aria-label="Food diary date" id="foodDay" value="${day}">${action('date','›','',addDays(day,1))}</div>
     ${summary(day,items)}
+    ${day===today()?'<section class="panel mealReminder" id="mealReminderStatus"></section>':''}
     <div class="foodActions">${action('add','Search / add food','primary')}${action('scan',scanIcon+' Barcode')}${action('mealPhoto',photoIcon+' Meal photo')}</div><button class="finish" data-food="recipes">Saved recipes · ${(book().recipes||[]).length} ›</button>
     <section class="panel"><h2>Food diary</h2>
     ${meals.map(m=>{
       const group=items.filter(f=>f.meal===m);
       return `<div class="mealHead row between"><b>${m}</b><small>${group.length?val(totals(group).sums.kcal)+' kcal':''}</small><button aria-label="Add to ${m}" data-food="add" data-value="${m}">+</button></div>
         ${group.map(f=>{const i=items.indexOf(f),v=totals([f]).sums;return `<div class="diaryFoodLine">
-          <button class="foodRow" data-food="edit" data-value="${i}" aria-label="Edit food details for ${esc(f.name)}"><span class="grow">${esc(f.name)}<small>${amount(f)}${f.userCorrected?' · Edited nutrition':f.source==='sushi-train'?' · Estimated macros':''}</small><small>P ${val(v.protein)} · C ${val(v.carbs)} · F ${val(v.fat)} g</small></span></button>
+          <button class="foodRow" data-food="edit" data-value="${i}" aria-label="Edit food details for ${esc(f.name)}"><span class="grow">${esc(f.name)}<small>${timeLabel(f.eatenTime)} · ${amount(f)}${f.userCorrected?' · Edited nutrition':f.source==='sushi-train'?' · Estimated macros':''}</small><small>P ${val(v.protein)} · C ${val(v.carbs)} · F ${val(v.fat)} g</small></span></button>
           <div class="diaryFoodActions"><b>${val(v.kcal)} kcal</b><button type="button" class="macroEdit" data-food="editMacros" data-value="${i}" aria-label="Edit macros for ${esc(f.name)}">Edit macros</button></div>
         </div>`}).join('')}`;
     }).join('')}</section>
     ${weekPanel()}
     <small>Saved on this device. JSON backups include your food diary, goals and recipes. Packaged products: ${credit}. Everyday foods: ${afcdCredit}. Check values against the label.</small></div>`;
     $('#foodDay').onchange=ev=>{if(dayOK(ev.target.value)){day=ev.target.value;renderFood()}};
+    tickReminder();
   }
   function stop(){
     run++;clearTimeout(loop);request?.abort();request=null;
@@ -474,6 +577,7 @@ const Nutrition=(()=>{
     const d=mealPhotoDraft||(mealPhotoDraft={photo:null,hint:'',raw:''});
     d.estimate=estimate;
     if(!estimate.items.length){show('No food recognised',`<p>${esc(estimate.note||'The image did not contain a recognisable meal.')}</p>${action('mealPhotoBack','Try another photo','primary finish')}${action('add','Find food manually','finish',meal||mealNow())}`);return}
+    let mealTime=day===today()?localTime():'';
     const draft=estimate.items.map(f=>({...f,values:{...f.values}}));
     const basis=f=>f.unit==='serving'?1:100;
     const density=f=>Object.fromEntries(keys.map(k=>[k,f.values[k]==null?null:round(f.values[k]*basis(f)/f.qty)]));
@@ -484,7 +588,7 @@ const Nutrition=(()=>{
         Adjust quantities and remove incorrect items. All amounts are approximate.</small></div>
         <div class="foodPreview" id="mealEstimateTotal"></div>
         <form id="mealReviewForm">
-        ${ingredientMode?'':`<label class="label">Meal<select id="mealEstimateMeal">${options(meals,meal||mealNow())}</select></label>`}
+        ${ingredientMode?'':`<label class="label">Meal<select id="mealEstimateMeal">${options(meals,meal||mealNow())}</select></label>${timeField('mealEstimateTime',mealTime)}`}
         <div id="mealEstimatedItems">${items.map((f,i)=>`<section class="mealEstimateItem" data-meal-item="${i}">
           <div class="row between"><small>${esc(f.confidence)} confidence</small><button type="button" class="small danger" data-remove-estimate="${i}">Remove</button></div>
           <label class="label">Food<input data-est-name="${i}" maxlength="180" required value="${esc(f.name)}"></label>
@@ -498,7 +602,7 @@ const Nutrition=(()=>{
         </form>${action('mealPhotoBack','Back to photo','finish')}`);
       const form=$('#mealReviewForm');
       function capture(){
-        if(!ingredientMode)meal=$('#mealEstimateMeal').value;
+        if(!ingredientMode){meal=$('#mealEstimateMeal').value;mealTime=$('#mealEstimateTime').value;}
         items.forEach((f,i)=>{
           f.name=$('[data-est-name="'+i+'"]').value.trim();
           f.qty=num($('#estQty-'+i).value);
@@ -534,6 +638,8 @@ const Nutrition=(()=>{
             if(recipeDraft.ingredients.length+logs.length>200)throw Error('Maximum 200 recipe ingredients.');
             recipeDraft.ingredients.push(...logs);mealPhotoDraft=null;drawRecipe();return;
           }
+          const stamp=new Date().toISOString();
+          for(const f of logs){if(mealTime)f.eatenTime=mealTime;f.loggedAt=stamp;}
           commit({...book(),days:{...book().days,[day]:[...entries(day),...logs]}},'Meal estimate added');
         }catch(e){$('#foodError').textContent=e.message}
       };
@@ -558,7 +664,7 @@ const Nutrition=(()=>{
         <small>Leave unknown nutrients blank; use zero only if the value is actually zero.</small>
         <div class="foodPreview" id="macroDayPreview" aria-live="polite"></div>
         <button type="submit" class="primary finish" id="saveMacros">Save macros</button>
-        ${action('edit','Edit food details or quantity','finish',idx)}
+        ${action('edit','Edit time, food details or quantity','finish',idx)}
       </form>`);
     const form=$('#macroEditForm');
     const read=()=>{
@@ -601,6 +707,7 @@ const Nutrition=(()=>{
       ${idx>=0?action('editMacros','Edit calories &amp; macros for this entry','primary finish',idx):''}
       <form id="foodForm">
       <label class="label">Food name<input id="foodName" required maxlength="180" placeholder="e.g. Chicken and rice" value="${esc(f.name)}"></label>
+      ${ingredientMode?'':timeField('foodTime',idx>=0?f.eatenTime:day===today()?localTime():'')}
       <div class="grid2"><label class="label" ${ingredientMode?'hidden':''}>Meal<select id="foodMeal">${options(meals,f.meal||meal)}</select></label>
       <label class="label">Label values per<select id="basis">${Object.entries(labels).map(([k,t])=>`<option value="${k}" ${basis===k?'selected':''}>${piece&&k==='serving'?'1 piece':t}</option>`).join('')}</select></label></div>
       <div class="grid2">${input('qty',piece?(ingredientMode?'Pieces in batch':'Pieces eaten'):ingredientMode?'Batch amount':'Amount eaten',f.qty??(basis==='serving'?1:100),'min="0.001" required')}
@@ -661,6 +768,10 @@ const Nutrition=(()=>{
         if(ingredientIndex>=0)recipeDraft.ingredients[ingredientIndex]=item;else recipeDraft.ingredients.push(item);
         drawRecipe();return;
       }
+      const eaten=$('#foodTime').value;
+      if(eaten)item.eatenTime=eaten;
+      if(idx<0)item.loggedAt=new Date().toISOString();
+      else if(f.loggedAt)item.loggedAt=f.loggedAt;
       const list=entries(day).slice();
       if(idx>=0)list[idx]=item;else list.push(item);
       commit({...book(),days:{...book().days,[day]:list}},idx>=0?'Food updated':'Added to '+item.meal.toLowerCase());
@@ -782,6 +893,9 @@ const Nutrition=(()=>{
     if(a==='deleteRecipe'&&recipeDraft&&confirm('Delete this saved recipe? Past diary entries stay unchanged.')){const list=(book().recipes||[]).filter((_,i)=>i!==+v);commit({...book(),recipes:list},'Recipe deleted');return}
     if(a==='today'||a==='date'){day=a==='today'?today():v;renderFood();window.scrollTo(0,0);return}
     if(a==='goals'){setGoals();return}
+    if(a==='reminders'){reminderSettings();return}
+    if(a==='mealPermission'){allowMealNotifications();return}
+    if(a==='reminderSnooze'||a==='reminderDismiss'){changeReminder(a);return}
     if(a==='add'){meal=v||mealNow();addFood();return}
     if(a==='editMacros'){editLoggedMacros(+v);return}
     if(a==='edit'){const f=entries(day)[+v];if(f)editFood(f,+v);return}
