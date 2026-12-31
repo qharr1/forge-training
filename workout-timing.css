@@ -35,3 +35,18 @@ html.workoutDocked .exercise{scroll-margin-top:65px}
 html.workoutDocked #notice{top:calc(var(--workout-dock-height) + var(--workout-vv-top))}
 html.workoutDocked dialog{top:calc(var(--workout-dock-height) + 6px);bottom:0;max-height:min(85dvh,calc(100dvh - var(--workout-dock-height) - 16px - env(safe-area-inset-bottom,0px)))}
 html.workoutDocked dialog::backdrop{background:linear-gradient(to bottom,transparent 0,transparent var(--workout-dock-height),#060c14cf var(--workout-dock-height),#060c14cf 100%)}
+/* Start and Done sit next to each other at the set being performed. */
+.setActions{display:grid;grid-template-columns:minmax(0,1fr);min-width:0;gap:4px}
+.setActions>button{width:100%}
+.timedSetGrid{grid-template-columns:42px minmax(0,1.15fr) minmax(0,1fr) minmax(0,.92fr) 94px}
+.timedSetGrid .setActions:has(.rowSetStart){grid-template-columns:repeat(2,minmax(0,1fr))}
+.timedSetGrid .setActions button{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;min-height:48px!important;padding:2px!important;font-size:17px;line-height:1.05}
+.timedSetGrid .setActions button small{font-size:10px;font-weight:700;line-height:1;color:inherit}
+.timedSetGrid .rowSetStart{color:var(--accent);border-color:#527748}
+.timedSetGrid .rowSetDone{color:var(--text)}
+.timedSetGrid .rowSetDone.setRunning{color:#15220f;background:var(--accent);border-color:var(--accent)}
+.timedSetGrid.currentSetRow{background:#182d23;border-radius:8px;outline:1px solid #54754b}
+.workoutTimingStrip.setActive{border-color:#7fbbff;background:#132b3c}
+.restStatus.liveSetClock{font-size:clamp(24px,7.4vw,35px);line-height:1;color:#a8d5ff;font-variant-numeric:tabular-nums;letter-spacing:-.035em;white-space:nowrap}
+.workoutRest .setPhaseDetail{font-size:10px;letter-spacing:0;font-weight:500;white-space:normal;line-height:1.15}
+@media(max-width:370px){.timedSetGrid{grid-template-columns:34px minmax(0,1.15fr) minmax(0,.9fr) minmax(0,.9fr) 92px;gap:4px}.timedSetGrid .setActions button small{font-size:9px}.restStatus.liveSetClock{font-size:clamp(22px,7.2vw,27px)}}
