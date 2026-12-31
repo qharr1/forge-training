@@ -1,20 +1,37 @@
-/* Compact sticky timing strip above the existing workout navigation. */
+/* Keep the iPhone status-bar area opaque, and dock workout time independently
+   from the scrollable workout and app navigation. */
+:root{--workout-safe-top:env(safe-area-inset-top,0px);--workout-dock-height:0px;--workout-vv-top:0px}
+html:not(.workoutDocked) body::before{content:"";position:fixed;top:0;left:0;right:0;height:var(--workout-safe-top);background:var(--bg);pointer-events:none;z-index:8}
+#workoutDock[hidden]{display:none!important}
+#workoutDock{position:fixed;z-index:12;top:var(--workout-vv-top);left:0;right:0;background:var(--bg);padding-top:calc(var(--workout-safe-top) + 14px);padding-bottom:7px;isolation:isolate}
+.workoutDockInner{max-width:720px;margin:0 auto;padding:0 max(12px,env(safe-area-inset-right,0px)) 0 max(12px,env(safe-area-inset-left,0px))}
+.workoutTimingStrip{display:grid;grid-template-columns:minmax(0,1.08fr) minmax(0,1fr) minmax(68px,auto);align-items:center;gap:10px;min-height:96px;padding:7px 10px;border:1px solid var(--line);border-radius:13px;background:var(--panel);font-variant-numeric:tabular-nums}
+.workoutTimingStrip.restActive{border-color:var(--accent);background:#172a22}
+.workoutClock,.workoutRest{display:flex;flex-direction:column;gap:6px;min-width:0}
+.workoutClock small,.workoutRest small{display:block;font-size:11px;font-weight:700;letter-spacing:.06em;white-space:nowrap}
+.workoutClock b,.restCountdown b{display:block;font-size:clamp(24px,7.4vw,35px);line-height:1;letter-spacing:-.035em;white-space:nowrap}
+.restCountdown b{color:var(--accent)}
+.restTrack{height:4px;border-radius:4px;overflow:hidden;background:#3f514b;margin-top:6px}
+.restTrack i{display:block;height:100%;background:var(--accent);border-radius:4px}
+.restStatus{font-size:clamp(15px,4.5vw,22px);line-height:1.15;color:var(--muted);overflow-wrap:break-word}
+.timingActions{display:grid;grid-template-rows:44px 44px;gap:4px;align-items:center}
+.timingActions button{min-height:44px;padding:6px 8px;font-size:12px;white-space:nowrap}
+.timingControl{background:#111b26}
+.timingStartSet:not(:disabled){border-color:#769c56;color:var(--accent)}
+.workoutTimingStrip [hidden]{display:none!important}
+html.workoutDocked{scroll-padding-top:calc(var(--workout-dock-height) + var(--workout-vv-top))}
+html.workoutDocked .wrap{padding-top:calc(var(--workout-dock-height) + 10px)}
+html.workoutDocked .tools{top:calc(var(--workout-dock-height) + var(--workout-vv-top));scroll-margin-top:0;box-shadow:none;clip-path:none}
+html.workoutDocked .exercise{scroll-margin-top:65px}
 .workoutTimingHeader{border-top:1px solid var(--line);padding-top:12px;margin-top:12px}
 .workoutTimingHeader strong{display:block;font-size:27px;font-variant-numeric:tabular-nums;line-height:1.15;margin-top:3px}
 .workoutTimingHeader small{display:block}
 .workoutTimingHeader .finish{margin-top:0}
-.workoutTimingStrip{grid-column:1/-1;display:flex;align-items:center;gap:10px;min-height:48px;padding:6px 8px;border:1px solid var(--line);border-radius:11px;background:var(--panel);font-variant-numeric:tabular-nums}
-.workoutTimingStrip.restActive{border-color:var(--accent);background:#172a22}
-.workoutClock{display:flex;flex:1;align-items:baseline;flex-wrap:wrap;gap:5px;min-width:84px}
-.workoutClock small,.restCountdown small{font-size:11px;letter-spacing:.03em}
-.workoutClock b,.restCountdown b{font-size:19px;line-height:1}
-.restCountdown{flex:1;min-width:76px}
-.restCountdown>div:first-child{display:flex;align-items:baseline;justify-content:space-between;gap:5px}
-.restCountdown b{color:var(--accent);white-space:nowrap}
-.restTrack{height:3px;border-radius:3px;overflow:hidden;background:#3f514b;margin-top:5px}
-.restTrack i{display:block;height:100%;background:var(--accent);border-radius:3px}
-.tools .timingStartSet{flex:0 0 auto;min-height:44px;padding:7px 8px;font-size:12px;white-space:nowrap}
-.workoutTimingStrip [hidden]{display:none!important}
 .setTimingMeta{font-size:11px;color:var(--muted);text-align:right;margin:-2px 1px 6px;font-variant-numeric:tabular-nums}
-.tools:has(.workoutTimingStrip)~.exercise{scroll-margin-top:calc(122px + env(safe-area-inset-top,0px))}
-@media(max-width:370px){.workoutTimingStrip{gap:6px;padding:5px}.workoutClock b,.restCountdown b{font-size:17px}.workoutClock{gap:3px;min-width:70px}.tools .timingStartSet{padding:5px}}
+@media(min-width:760px){.workoutDockInner{padding:0 22px}.workoutTimingStrip{grid-template-columns:1fr 1fr 96px}}
+@media(max-width:370px){.workoutDockInner{padding-left:max(8px,env(safe-area-inset-left,0px));padding-right:max(8px,env(safe-area-inset-right,0px))}.workoutTimingStrip{gap:6px;padding:6px;grid-template-columns:minmax(0,1.08fr) minmax(0,1fr) minmax(66px,auto)}.workoutClock small,.workoutRest small{font-size:10px}.timingActions button{font-size:11px;padding:6px}.workoutClock b,.restCountdown b{font-size:clamp(22px,7.2vw,27px)}}
+/* Keep storage warnings and exercise/food sheets below the dock. Native
+   modal dialogs remain modal, but the timer itself can still be seen. */
+html.workoutDocked #notice{top:calc(var(--workout-dock-height) + var(--workout-vv-top))}
+html.workoutDocked dialog{top:calc(var(--workout-dock-height) + 6px);bottom:0;max-height:min(85dvh,calc(100dvh - var(--workout-dock-height) - 16px - env(safe-area-inset-bottom,0px)))}
+html.workoutDocked dialog::backdrop{background:linear-gradient(to bottom,transparent 0,transparent var(--workout-dock-height),#060c14cf var(--workout-dock-height),#060c14cf 100%)}
