@@ -1,0 +1,20 @@
+/* Compact sticky timing strip above the existing workout navigation. */
+.workoutTimingHeader{border-top:1px solid var(--line);padding-top:12px;margin-top:12px}
+.workoutTimingHeader strong{display:block;font-size:27px;font-variant-numeric:tabular-nums;line-height:1.15;margin-top:3px}
+.workoutTimingHeader small{display:block}
+.workoutTimingHeader .finish{margin-top:0}
+.workoutTimingStrip{grid-column:1/-1;display:flex;align-items:center;gap:10px;min-height:48px;padding:6px 8px;border:1px solid var(--line);border-radius:11px;background:var(--panel);font-variant-numeric:tabular-nums}
+.workoutTimingStrip.restActive{border-color:var(--accent);background:#172a22}
+.workoutClock{display:flex;flex:1;align-items:baseline;flex-wrap:wrap;gap:5px;min-width:84px}
+.workoutClock small,.restCountdown small{font-size:11px;letter-spacing:.03em}
+.workoutClock b,.restCountdown b{font-size:19px;line-height:1}
+.restCountdown{flex:1;min-width:76px}
+.restCountdown>div:first-child{display:flex;align-items:baseline;justify-content:space-between;gap:5px}
+.restCountdown b{color:var(--accent);white-space:nowrap}
+.restTrack{height:3px;border-radius:3px;overflow:hidden;background:#3f514b;margin-top:5px}
+.restTrack i{display:block;height:100%;background:var(--accent);border-radius:3px}
+.tools .timingStartSet{flex:0 0 auto;min-height:44px;padding:7px 8px;font-size:12px;white-space:nowrap}
+.workoutTimingStrip [hidden]{display:none!important}
+.setTimingMeta{font-size:11px;color:var(--muted);text-align:right;margin:-2px 1px 6px;font-variant-numeric:tabular-nums}
+.tools:has(.workoutTimingStrip)~.exercise{scroll-margin-top:calc(122px + env(safe-area-inset-top,0px))}
+@media(max-width:370px){.workoutTimingStrip{gap:6px;padding:5px}.workoutClock b,.restCountdown b{font-size:17px}.workoutClock{gap:3px;min-width:70px}.tools .timingStartSet{padding:5px}}
